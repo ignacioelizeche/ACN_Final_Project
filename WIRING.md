@@ -77,6 +77,58 @@ Most kit modules have three pins:
 
 > The module labels vary between kit versions. Always read what is printed on the board.
 
+### 3.1 Breadboard Layout (columns A–J, 64 rows)
+
+**How the breadboard works:** in each half, the 5 holes of a row are connected (A–E of row 5 are one node; F–J of row 5 are another). The center gap separates both halves. The side rails (+ and –) run along the whole board.
+
+**Idea of the layout:** each module gets a **slot** of 3 rows on the left half. The module pins go in **column C**, one pin per row. From the same rows, column **A** goes to the power rails and column **E** goes to the Arduino. Modules that must sit far away (reed, shock, laser, photoresistor) are not plugged in directly: connect their pins to column C of their slot with **male–female jumper wires**.
+
+**Standard slot** (rows N, N+1, N+2):
+
+```
+          – +   A     B     C        D     E
+row N     │ │   ·     ·     S        ·     ●───────► Arduino pin
+row N+1   │ ●───●     ·     middle   ·     ·
+row N+2   ●─┼───●     ·     –        ·     ·
+```
+
+- **C, row N:** module `S` pin → jumper from **E, row N** to the Arduino pin.
+- **C, row N+1:** module middle pin (VCC) → jumper from **A, row N+1** to the **+ rail**.
+- **C, row N+2:** module `-` pin → jumper from **A, row N+2** to the **– rail**.
+
+> If your module has the pins in a different order (for example `-` first), plug it in the same way and move the jumpers so each label still ends up at the right place: S → Arduino, middle → +, – → –.
+
+**Full layout**
+
+| Rows | Module | Mounted | Column C pins (by row) | Jumpers |
+|---|---|---|---|---|
+| — | Arduino power | — | — | Arduino **5V → + rail**, Arduino **GND → – rail** |
+| 3–5 | Mini reed switch | Remote (under the base) | 3: S · 4: middle · 5: – | E3 → **D2** · A4 → + · A5 → – |
+| 8–10 | Shock sensor | Remote (on the base) | 8: S · 9: middle · 10: – | E8 → **D3** · A9 → + · A10 → – |
+| 13–15 | IR receiver | Directly on the board | 13: S · 14: middle · 15: – | E13 → **D4** · A14 → + · A15 → – |
+| 18–20 | Active buzzer | Directly on the board | 18: S · 19: middle · 20: – | E18 → **D5** · A19 → + · A20 → – |
+| 23–26 | RGB LED | Directly on the board | 23: R · 24: G · 25: B · 26: – | See below |
+| 29–31 | Laser emitter | Remote (one side of the area) | 29: S · 30: middle (NC) · 31: – | E29 → **D13** · A31 → – (row 30 not connected) |
+| 34–36 | Photoresistor | Remote (other side, facing the laser) | 34: S · 35: middle · 36: – | E34 → **A0** · A35 → + · A36 → – |
+| 40–46 | Keypad (7 wires) | Next to the board | 40–46: keypad pins 1–7 | E40 → **D7** · E41 → **D8** · E42 → **D11** · E43 → **D12** · E44 → **A1** · E45 → **A2** · E46 → **A3** |
+
+**RGB LED (rows 23–26):** the 220 Ω resistors cross the center gap.
+
+| Color | Resistor | Jumper to Arduino |
+|---|---|---|
+| R (row 23) | E23 ↔ F23 | J23 → **D9** |
+| G (row 24) | E24 ↔ F24 | J24 → **D10** |
+| B (row 25) | E25 ↔ F25 | J25 → **D6** |
+| – (row 26) | — | A26 → – rail |
+
+> If your RGB module already has resistors soldered on the board (look for three small SMD parts), skip the resistors and run the jumpers directly from E23, E24 and E25 to D9, D10 and D6.
+
+**Keypad (rows 40–46):** plug the keypad connector into a 7-pin male header (or 7 male–male jumpers) in column C, rows 40–46, in the order you identified with the multimeter (section 4.8): rows R1–R4 first, then columns C1–C3.
+
+**Check the rails before using them:** on many long breadboards (64 rows), the rails are **split in the middle** (around row 32). Test continuity between the top and bottom of each rail with a multimeter. If they are split, bridge them with two short jumpers (+ to + and – to –) across the break.
+
+**Remote modules:** the laser and the photoresistor go on opposite sides of the protected area, so they need long wires. If one male–female jumper is not long enough, extend it with a male–male jumper through a free row on the breadboard (for example, rows 50–60).
+
 ---
 
 ## 4. Connections per Module
