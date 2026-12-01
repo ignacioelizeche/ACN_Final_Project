@@ -35,7 +35,7 @@ This guide lists every physical connection in the project: sensors → Arduino U
 | Arduino pin | Connected to | Direction | Notes |
 |---|---|---|---|
 | D0, D1 | — | — | **Do not use.** Reserved for the USB serial link to the Pi |
-| D2 | Reed switch (DO / S) | Input | Interrupt-capable pin |
+| D2 | Mini reed switch (S) | Input | Interrupt-capable pin |
 | D3 | Shock sensor (S) | Input | Interrupt-capable pin; the shock pulses are very short |
 | D4 | IR receiver (S) | Input | |
 | D5 | Active buzzer (S) | Output | |
@@ -81,20 +81,9 @@ Most kit modules have three pins:
 
 ## 4. Connections per Module
 
-### 4.1 Reed Switch + Magnet (object removal)
+### 4.1 Mini Reed Switch (HW-497 / KY-021) + Magnet (object removal)
 
-The kit has two versions. Either one works.
-
-**Reed Switch module (4 pins: AO, G, +, DO)**
-
-| Module pin | Connect to |
-|---|---|
-| DO | D2 |
-| + | 5V rail |
-| G | GND rail |
-| AO | Not connected |
-
-**Mini Reed module (3 pins)**
+> The 4-pin Reed Switch module (HW-484) is not used: the glass tube of the reed on our board is broken.
 
 | Module pin | Connect to |
 |---|---|
@@ -102,7 +91,11 @@ The kit has two versions. Either one works.
 | middle | 5V rail |
 | - | GND rail |
 
-**Placement:** tape the magnet under the protected object. Mount the reed switch under the surface of the base, directly below the magnet, no more than about 1 cm away. On the 4-pin version, use the potentiometer to adjust the sensitivity.
+**Placement:** tape the magnet under the protected object. Mount the reed switch under the surface of the base, directly below the magnet, no more than about 1 cm away. The reed responds best when the magnet lies **parallel to the glass tube**.
+
+**Handle it with care:** the glass tube is fragile. Do not bend its legs and do not press on it when mounting it. Fix the board with tape or hot glue on the board itself, not on the tube.
+
+**Backup if this one also fails: Hall Magnetic Sensor (KY-003).** It works with the same magnet and has no glass parts, so it is more robust. It connects exactly the same way (S → D2, middle → 5V, - → GND), and the code does not change. It only detects **one pole** of the magnet: if it does not react, flip the magnet over.
 
 ### 4.2 Shock Sensor (tampering)
 

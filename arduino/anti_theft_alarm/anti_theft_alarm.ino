@@ -22,7 +22,7 @@
 // ============================================================================
 // Pins (must match WIRING.md)
 // ============================================================================
-const uint8_t PIN_REED   = 2;   // Reed switch DO / S
+const uint8_t PIN_REED   = 2;   // Mini reed switch S (HW-497 / KY-021)
 const uint8_t PIN_SHOCK  = 3;   // Shock sensor S (interrupt)
 const uint8_t PIN_IR     = 4;   // IR receiver S
 const uint8_t PIN_BUZZER = 5;   // Active buzzer S

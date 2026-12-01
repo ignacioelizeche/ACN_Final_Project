@@ -30,7 +30,7 @@ This project builds a networked anti-theft alarm that protects a valuable object
 
 | Function | Component | Source | Role |
 |---|---|---|---|
-| Object removal | Reed Switch + magnet | Kit | A magnet under the object keeps the switch closed; lifting the object opens the circuit |
+| Object removal | Mini Reed Switch (HW-497) + magnet | Kit | A magnet under the object keeps the switch closed; lifting the object opens the circuit |
 | Tampering | Shock Sensor | Kit | Detects vibration or impacts on the base |
 | Perimeter | Laser Emitter + Photoresistor | Kit | Laser tripwire; the alarm triggers when the beam is interrupted |
 | Local auth. | 4x3 Keypad (0–9, `*`, `#`) | Extra | PIN entry to arm and disarm |
