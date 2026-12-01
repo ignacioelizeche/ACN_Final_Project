@@ -1,0 +1,648 @@
+[
+  {
+    "id": "alarm_tab",
+    "type": "tab",
+    "label": "Anti-Theft Alarm",
+    "disabled": false,
+    "info": "Anti-theft alarm: Arduino → Raspberry Pi → network.\n\nSet the values in this flow's **Environment Variables** (double-click the tab):\n\n- `TELEGRAM_TOKEN`: bot token from @BotFather\n- `TELEGRAM_CHAT_ID`: chat that receives the alerts\n- `EVENT_LOG`, `LATENCY_LOG`, `DASHBOARD_FILE`: absolute paths on the Pi\n\nDashboard: `http://<pi-ip>:1880/alarm`",
+    "env": [
+      {
+        "name": "TELEGRAM_TOKEN",
+        "value": "",
+        "type": "str"
+      },
+      {
+        "name": "TELEGRAM_CHAT_ID",
+        "value": "",
+        "type": "str"
+      },
+      {
+        "name": "EVENT_LOG",
+        "value": "/home/pi/alarm/events.log",
+        "type": "str"
+      },
+      {
+        "name": "LATENCY_LOG",
+        "value": "/home/pi/alarm/latency.csv",
+        "type": "str"
+      },
+      {
+        "name": "DASHBOARD_FILE",
+        "value": "/home/pi/alarm/dashboard.html",
+        "type": "str"
+      }
+    ]
+  },
+  {
+    "id": "c_pipeline",
+    "type": "comment",
+    "z": "alarm_tab",
+    "name": "1 · Arduino events → log, phone alert, live dashboard",
+    "info": "Every line from the Arduino is parsed, stored in the event log, pushed to the open dashboards over WebSocket, and (for alarms) sent to Telegram. The Telegram round-trip is timed to measure the alert delay.",
+    "x": 250,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "serial_in",
+    "type": "serial in",
+    "z": "alarm_tab",
+    "name": "Arduino (USB serial)",
+    "serial": "serial_cfg",
+    "x": 140,
+    "y": 120,
+    "wires": [
+      [
+        "parse"
+      ]
+    ]
+  },
+  {
+    "id": "parse",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Parse line",
+    "func": "// Splits a line like \"ALARM:REED\" into type and value, and timestamps it\n// the moment it reaches the Pi (used later for the alert delay).\nconst line = String(msg.payload).trim();\nif (!line) return null;\n\nconst idx = line.indexOf(':');\nmsg.event = {\n    time: Date.now(),\n    type: idx >= 0 ? line.slice(0, idx) : line,\n    value: idx >= 0 ? line.slice(idx + 1) : '',\n    raw: line\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 330,
+    "y": 120,
+    "wires": [
+      [
+        "process"
+      ]
+    ]
+  },
+  {
+    "id": "process",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Process event",
+    "func": "// Turns a protocol message into a logged event.\n// Outputs: 1) event log file  2) Telegram alert  3) dashboards  4) debug\nconst MAX_EVENTS = 100;\n\n// [level, human-readable text, send a phone alert?]\nconst EVENTS = {\n    'STATE:DISARMED':  ['info',    'System disarmed',                            false],\n    'STATE:ARMING':    ['info',    'Arming: exit delay started',                 false],\n    'STATE:ARMED':     ['info',    'System armed',                               false],\n    'STATE:ALARM':     ['alarm',   'Alarm active',                               false],\n    'ALARM:REED':      ['alarm',   'Object removed from its base',               true],\n    'ALARM:SHOCK':     ['alarm',   'Impact detected on the base',                true],\n    'ALARM:LASER':     ['alarm',   'Laser tripwire crossed',                     true],\n    'AUTH:FAIL':       ['warning', 'Wrong PIN entered on the keypad',            false],\n    'AUTH:LOCKOUT':    ['alarm',   'Keypad locked after 3 wrong PINs',           true],\n    'ERR:NO_OBJECT':   ['warning', 'Arming refused: object not on its base',     true],\n    'ERR:LASER_ALIGN': ['warning', 'Arming refused: laser beam not detected',    true],\n    'ERR:UNKNOWN_CMD': ['warning', 'Arduino received an unknown command',        false],\n    'INFO:READY':      ['warning', 'Arduino restarted (system is now disarmed)', true],\n    'INFO:LOCKOUT_END':['info',    'Keypad unlocked',                            false],\n    'REMOTE:ARM':      ['info',    'Arm requested from the dashboard',           false],\n    'REMOTE:DISARM':   ['info',    'Disarm requested from the dashboard',        false],\n};\n\nconst ev = msg.event;\nconst def = EVENTS[ev.type + ':' + ev.value];\nif (!def) {\n    // Debug-only lines: laser calibration values, IR codes, noise at reset...\n    return [null, null, null, { payload: ev.raw }];\n}\nev.level = def[0];\nev.text = def[1];\n\nif (ev.type === 'STATE') {\n    flow.set('state', ev.value);\n}\n\nconst events = flow.get('events') || [];\nevents.unshift(ev);\nif (events.length > MAX_EVENTS) events.length = MAX_EVENTS;\nflow.set('events', events);\n\nconst logMsg = { payload: JSON.stringify(ev), filename: env.get('EVENT_LOG') };\nconst alertMsg = def[2] ? { event: ev } : null;\nconst wsMsg = { payload: JSON.stringify({ kind: 'event', event: ev, state: flow.get('state') || 'UNKNOWN' }) };\n\nnode.status({ fill: ev.level === 'alarm' ? 'red' : 'green', shape: 'dot', text: flow.get('state') || 'UNKNOWN' });\nreturn [logMsg, alertMsg, wsMsg, null];",
+    "outputs": 4,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 520,
+    "y": 120,
+    "wires": [
+      [
+        "log_file"
+      ],
+      [
+        "tg_build"
+      ],
+      [
+        "ws_out"
+      ],
+      [
+        "debug_info"
+      ]
+    ]
+  },
+  {
+    "id": "log_file",
+    "type": "file",
+    "z": "alarm_tab",
+    "name": "Append to event log",
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 780,
+    "y": 60,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "tg_build",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Build Telegram alert",
+    "func": "// Builds the HTTPS request to the Telegram Bot API.\nconst token = env.get('TELEGRAM_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    node.warn('Telegram is not configured: set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID in the flow properties');\n    return null;\n}\n\nconst ev = msg.event;\nconst icon = ev.level === 'alarm' ? '🚨' : '⚠️';\nmsg.url = 'https://api.telegram.org/bot' + token + '/sendMessage';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    chat_id: chatId,\n    text: icon + ' ' + ev.text + '\\n' + new Date(ev.time).toLocaleString()\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 790,
+    "y": 120,
+    "wires": [
+      [
+        "tg_http"
+      ]
+    ]
+  },
+  {
+    "id": "tg_http",
+    "type": "http request",
+    "z": "alarm_tab",
+    "name": "Telegram Bot API (HTTPS)",
+    "method": "use",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 1030,
+    "y": 120,
+    "wires": [
+      [
+        "tg_result"
+      ]
+    ]
+  },
+  {
+    "id": "tg_result",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Measure alert delay",
+    "func": "// Measures the alert delay: from the moment the Pi received the event from\n// the Arduino until the Telegram API confirmed the message.\n// Outputs: 1) dashboards  2) latency CSV file\nconst ev = msg.event;\nconst delayMs = Date.now() - ev.time;\n\nif (!(msg.statusCode === 200 && msg.payload && msg.payload.ok)) {\n    node.warn('Telegram alert failed: ' + JSON.stringify(msg.payload));\n    node.status({ fill: 'red', shape: 'ring', text: 'alert failed' });\n    return null;\n}\n\nconst s = flow.get('latency') || { count: 0, sumMs: 0, minMs: null, maxMs: null, lastMs: null, avgMs: null };\ns.count += 1;\ns.sumMs += delayMs;\ns.lastMs = delayMs;\ns.minMs = s.minMs === null ? delayMs : Math.min(s.minMs, delayMs);\ns.maxMs = s.maxMs === null ? delayMs : Math.max(s.maxMs, delayMs);\ns.avgMs = Math.round(s.sumMs / s.count);\nflow.set('latency', s);\n\nnode.status({ fill: 'green', shape: 'dot', text: 'last ' + delayMs + ' ms, avg ' + s.avgMs + ' ms' });\nreturn [\n    { payload: JSON.stringify({ kind: 'latency', latency: s }) },\n    { payload: new Date(ev.time).toISOString() + ',' + ev.raw + ',' + delayMs, filename: env.get('LATENCY_LOG') }\n];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1270,
+    "y": 120,
+    "wires": [
+      [
+        "ws_out"
+      ],
+      [
+        "latency_file"
+      ]
+    ]
+  },
+  {
+    "id": "latency_file",
+    "type": "file",
+    "z": "alarm_tab",
+    "name": "Append to latency CSV",
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 1520,
+    "y": 160,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ws_out",
+    "type": "websocket out",
+    "z": "alarm_tab",
+    "name": "Push to dashboards",
+    "server": "ws_cfg",
+    "client": "",
+    "x": 1510,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "debug_info",
+    "type": "debug",
+    "z": "alarm_tab",
+    "name": "Arduino debug (INFO)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 800,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "c_http",
+    "type": "comment",
+    "z": "alarm_tab",
+    "name": "2 · Web dashboard and REST API",
+    "info": "GET /alarm serves the dashboard page. GET /api/state returns the current state, the recent events and the delay statistics. POST /api/cmd sends ARM / DISARM / STATUS to the Arduino.",
+    "x": 200,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "http_dash",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/alarm",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 130,
+    "y": 340,
+    "wires": [
+      [
+        "dash_prepare"
+      ]
+    ]
+  },
+  {
+    "id": "dash_prepare",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Dashboard path",
+    "func": "msg.filename = env.get('DASHBOARD_FILE');\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 320,
+    "y": 340,
+    "wires": [
+      [
+        "dash_read"
+      ]
+    ]
+  },
+  {
+    "id": "dash_read",
+    "type": "file in",
+    "z": "alarm_tab",
+    "name": "Read dashboard.html",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "utf8",
+    "allProps": false,
+    "x": 520,
+    "y": 340,
+    "wires": [
+      [
+        "dash_headers"
+      ]
+    ]
+  },
+  {
+    "id": "dash_headers",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "HTML headers",
+    "func": "msg.headers = { 'Content-Type': 'text/html; charset=utf-8' };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 720,
+    "y": 340,
+    "wires": [
+      [
+        "resp_dash"
+      ]
+    ]
+  },
+  {
+    "id": "resp_dash",
+    "type": "http response",
+    "z": "alarm_tab",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 900,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "catch_dash",
+    "type": "catch",
+    "z": "alarm_tab",
+    "name": "File missing",
+    "scope": [
+      "dash_read"
+    ],
+    "uncaught": false,
+    "x": 510,
+    "y": 390,
+    "wires": [
+      [
+        "dash_error"
+      ]
+    ]
+  },
+  {
+    "id": "dash_error",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "HTTP 500",
+    "func": "msg.statusCode = 500;\nmsg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\nmsg.payload = 'Dashboard file not found. Check DASHBOARD_FILE in the flow properties.';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 710,
+    "y": 390,
+    "wires": [
+      [
+        "resp_dash"
+      ]
+    ]
+  },
+  {
+    "id": "http_state",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/api/state",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 460,
+    "wires": [
+      [
+        "state_build"
+      ]
+    ]
+  },
+  {
+    "id": "state_build",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Current snapshot",
+    "func": "// Full snapshot for a dashboard that just opened or reconnected.\nmsg.payload = {\n    state: flow.get('state') || 'UNKNOWN',\n    events: flow.get('events') || [],\n    latency: flow.get('latency') || null\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 350,
+    "y": 460,
+    "wires": [
+      [
+        "resp_state"
+      ]
+    ]
+  },
+  {
+    "id": "resp_state",
+    "type": "http response",
+    "z": "alarm_tab",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 540,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "http_cmd",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/api/cmd",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 540,
+    "wires": [
+      [
+        "cmd_handle"
+      ]
+    ]
+  },
+  {
+    "id": "cmd_handle",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Validate command",
+    "func": "// Validates a dashboard command and forwards it to the Arduino.\n// Body: {\"command\": \"ARM\" | \"DISARM\" | \"STATUS\"}\n// Outputs: 1) serial to Arduino  2) HTTP response  3) event log\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst command = String(body.command || '').toUpperCase();\n\nif (!['ARM', 'DISARM', 'STATUS'].includes(command)) {\n    msg.statusCode = 400;\n    msg.payload = { ok: false, error: 'command must be ARM, DISARM or STATUS' };\n    return [null, msg, null];\n}\n\nconst serialMsg = { payload: 'CMD:' + command };\nconst eventMsg = command === 'STATUS' ? null : {\n    event: { time: Date.now(), type: 'REMOTE', value: command, raw: 'REMOTE:' + command }\n};\nmsg.payload = { ok: true, sent: serialMsg.payload };\nreturn [serialMsg, msg, eventMsg];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 350,
+    "y": 540,
+    "wires": [
+      [
+        "serial_out"
+      ],
+      [
+        "resp_cmd"
+      ],
+      [
+        "process"
+      ]
+    ]
+  },
+  {
+    "id": "serial_out",
+    "type": "serial out",
+    "z": "alarm_tab",
+    "name": "Arduino (USB serial)",
+    "serial": "serial_cfg",
+    "x": 620,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "resp_cmd",
+    "type": "http response",
+    "z": "alarm_tab",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "x": 570,
+    "y": 570,
+    "wires": []
+  },
+  {
+    "id": "c_startup",
+    "type": "comment",
+    "z": "alarm_tab",
+    "name": "3 · Startup",
+    "info": "Restores the event history from the log file and asks the Arduino for its current state.",
+    "x": 110,
+    "y": 640,
+    "wires": []
+  },
+  {
+    "id": "inj_history",
+    "type": "inject",
+    "z": "alarm_tab",
+    "name": "On start: load history",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "str",
+    "x": 170,
+    "y": 700,
+    "wires": [
+      [
+        "hist_prepare"
+      ]
+    ]
+  },
+  {
+    "id": "hist_prepare",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Event log path",
+    "func": "// Appending an empty string creates the log file if it does not exist yet,\n// so the \"read\" step below never fails on the first run.\nmsg.filename = env.get('EVENT_LOG');\nmsg.payload = '';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 390,
+    "y": 700,
+    "wires": [
+      [
+        "hist_touch"
+      ]
+    ]
+  },
+  {
+    "id": "hist_touch",
+    "type": "file",
+    "z": "alarm_tab",
+    "name": "Create log if missing",
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 600,
+    "y": 700,
+    "wires": [
+      [
+        "hist_read"
+      ]
+    ]
+  },
+  {
+    "id": "hist_read",
+    "type": "file in",
+    "z": "alarm_tab",
+    "name": "Read event log",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "utf8",
+    "allProps": false,
+    "x": 810,
+    "y": 700,
+    "wires": [
+      [
+        "hist_load"
+      ]
+    ]
+  },
+  {
+    "id": "hist_load",
+    "type": "function",
+    "z": "alarm_tab",
+    "name": "Restore events",
+    "func": "// Restores the last events from the log file after a restart.\nconst MAX_EVENTS = 100;\nconst lines = String(msg.payload || '').split('\\n').filter(l => l.trim());\nconst events = [];\nfor (const line of lines.slice(-MAX_EVENTS)) {\n    try { events.unshift(JSON.parse(line)); } catch (e) { /* skip corrupt line */ }\n}\nflow.set('events', events);\nnode.status({ text: events.length + ' events loaded' });\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1000,
+    "y": 700,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "inj_status",
+    "type": "inject",
+    "z": "alarm_tab",
+    "name": "On start: ask state",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "3",
+    "topic": "",
+    "payload": "CMD:STATUS",
+    "payloadType": "str",
+    "x": 170,
+    "y": 760,
+    "wires": [
+      [
+        "serial_out"
+      ]
+    ]
+  },
+  {
+    "id": "serial_cfg",
+    "type": "serial-port",
+    "name": "Arduino UNO",
+    "serialport": "/dev/ttyACM0",
+    "serialbaud": "9600",
+    "databits": "8",
+    "parity": "none",
+    "stopbits": "1",
+    "waitfor": "",
+    "dtr": "none",
+    "rts": "none",
+    "cts": "none",
+    "dsr": "none",
+    "newline": "\\n",
+    "bin": "false",
+    "out": "char",
+    "addchar": "\\n",
+    "responsetimeout": "10000"
+  },
+  {
+    "id": "ws_cfg",
+    "type": "websocket-listener",
+    "path": "/ws/alarm",
+    "wholemsg": "false"
+  }
+]

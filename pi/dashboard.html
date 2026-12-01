@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Theft Alarm</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #1d2330;
+    --muted: #677084;
+    --border: #e1e4ea;
+    --green: #1f9d55;
+    --blue: #2563eb;
+    --red: #dc2626;
+    --amber: #d97706;
+    --gray: #8a93a6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c;
+      --card: #1b2029;
+      --text: #e8ebf1;
+      --muted: #9aa3b5;
+      --border: #2b3240;
+      --green: #34c172;
+      --blue: #5b8def;
+      --red: #f05252;
+      --amber: #f0a43a;
+      --gray: #6b7385;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .conn { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .conn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); }
+  .conn.live .dot { background: var(--green); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+
+  .state { display: flex; align-items: center; gap: 18px; border-left: 8px solid var(--state-color, var(--gray)); }
+  .state-icon { width: 56px; height: 56px; border-radius: 50%; background: var(--state-color, var(--gray)); flex-shrink: 0; }
+  .state-name { font-size: 30px; font-weight: 700; letter-spacing: .02em; color: var(--state-color, var(--gray)); }
+  .state-desc { color: var(--muted); }
+  .state[data-state="DISARMED"] { --state-color: var(--green); }
+  .state[data-state="ARMING"]   { --state-color: var(--blue); }
+  .state[data-state="ARMED"]    { --state-color: var(--blue); }
+  .state[data-state="ALARM"]    { --state-color: var(--red); }
+  .state[data-state="ARMING"] .state-icon { animation: pulse 1s infinite; }
+  .state[data-state="ALARM"] .state-icon  { animation: pulse .5s infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  .actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 22px;
+    cursor: pointer; color: #fff; min-width: 130px;
+  }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  #arm { background: var(--blue); }
+  #disarm { background: var(--green); }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+  .stat { background: var(--bg); border-radius: 10px; padding: 12px; }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 700; }
+  .note { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+
+  ul.events { list-style: none; margin: 0; padding: 0; }
+  ul.events li { display: grid; grid-template-columns: 90px 78px 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); align-items: center; }
+  ul.events li:first-child { border-top: 0; }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; text-align: center; color: #fff; }
+  .badge.info { background: var(--gray); }
+  .badge.warning { background: var(--amber); }
+  .badge.alarm { background: var(--red); }
+  .empty { color: var(--muted); }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px;
+    font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100% - 32px);
+  }
+  #toast.show { opacity: 1; }
+
+  @media (max-width: 520px) {
+    ul.events li { grid-template-columns: 70px 1fr; }
+    ul.events li .badge { display: none; }
+    .state-name { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Anti-Theft Alarm</h1>
+    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">Connecting…</span></div>
+  </header>
+
+  <section class="card state" id="state-card" data-state="UNKNOWN">
+    <div class="state-icon"></div>
+    <div>
+      <div class="state-name" id="state-name">—</div>
+      <div class="state-desc" id="state-desc">Waiting for the Arduino…</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Remote control</h2>
+    <div class="actions">
+      <button id="arm" disabled>Arm</button>
+      <button id="disarm" disabled>Disarm</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Alert delay (Pi → Telegram)</h2>
+    <div class="stats">
+      <div class="stat"><div class="label">Last</div><div class="value" id="lat-last">—</div></div>
+      <div class="stat"><div class="label">Average</div><div class="value" id="lat-avg">—</div></div>
+      <div class="stat"><div class="label">Min</div><div class="value" id="lat-min">—</div></div>
+      <div class="stat"><div class="label">Max</div><div class="value" id="lat-max">—</div></div>
+      <div class="stat"><div class="label">Alerts sent</div><div class="value" id="lat-count">0</div></div>
+    </div>
+    <p class="note">Time from the moment the Pi receives the event from the Arduino until the Telegram API confirms the message.</p>
+  </section>
+
+  <section class="card">
+    <h2>Event log</h2>
+    <ul class="events" id="events"><li class="empty">No events yet.</li></ul>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+  const STATE_TEXT = {
+    DISARMED: 'The system is idle.',
+    ARMING: 'Exit delay running. Leave the area.',
+    ARMED: 'Sensors are being monitored.',
+    ALARM: 'Intrusion detected!',
+    UNKNOWN: 'Waiting for the Arduino…'
+  };
+  const MAX_EVENTS = 100;
+
+  let state = 'UNKNOWN';
+  let events = [];
+
+  const $ = id => document.getElementById(id);
+
+  function toast(text) {
+    const el = $('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => el.classList.remove('show'), 3000);
+  }
+
+  function formatTime(ms) {
+    const d = new Date(ms);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  function renderState() {
+    $('state-card').dataset.state = state;
+    $('state-name').textContent = state === 'UNKNOWN' ? '—' : state;
+    $('state-desc').textContent = STATE_TEXT[state] || '';
+    $('arm').disabled = state !== 'DISARMED';
+    $('disarm').disabled = state === 'DISARMED' || state === 'UNKNOWN';
+    document.title = state === 'ALARM' ? '🚨 ALARM · Anti-Theft Alarm' : 'Anti-Theft Alarm';
+  }
+
+  function renderEvents() {
+    const list = $('events');
+    list.replaceChildren();
+    if (!events.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No events yet.';
+      list.append(li);
+      return;
+    }
+    for (const ev of events) {
+      const li = document.createElement('li');
+      const time = document.createElement('span');
+      time.className = 'time';
+      time.textContent = formatTime(ev.time);
+      time.title = new Date(ev.time).toLocaleString();
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + ev.level;
+      badge.textContent = ev.level;
+      const text = document.createElement('span');
+      text.textContent = ev.text;
+      li.append(time, badge, text);
+      list.append(li);
+    }
+  }
+
+  function renderLatency(s) {
+    if (!s) return;
+    const ms = v => (v === null || v === undefined) ? '—' : v + ' ms';
+    $('lat-last').textContent = ms(s.lastMs);
+    $('lat-avg').textContent = ms(s.avgMs);
+    $('lat-min').textContent = ms(s.minMs);
+    $('lat-max').textContent = ms(s.maxMs);
+    $('lat-count').textContent = s.count;
+  }
+
+  async function loadSnapshot() {
+    try {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      state = data.state;
+      events = data.events || [];
+      renderState();
+      renderEvents();
+      renderLatency(data.latency);
+    } catch (e) {
+      toast('Could not load the current state');
+    }
+  }
+
+  async function sendCommand(command) {
+    try {
+      const res = await fetch('/api/cmd', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      toast(command === 'ARM' ? 'Arm command sent' : 'Disarm command sent');
+    } catch (e) {
+      toast('Command failed: ' + e.message);
+    }
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(proto + '://' + location.host + '/ws/alarm');
+
+    ws.onopen = () => {
+      $('conn').classList.add('live');
+      $('conn-text').textContent = 'Live';
+      loadSnapshot();  // Catch up on anything missed while disconnected
+    };
+    ws.onclose = () => {
+      $('conn').classList.remove('live');
+      $('conn-text').textContent = 'Reconnecting…';
+      setTimeout(connect, 2000);
+    };
+    ws.onmessage = msg => {
+      let data;
+      try { data = JSON.parse(msg.data); } catch (e) { return; }
+      if (data.kind === 'event') {
+        events.unshift(data.event);
+        if (events.length > MAX_EVENTS) events.length = MAX_EVENTS;
+        state = data.state;
+        renderState();
+        renderEvents();
+        if (data.event.level === 'alarm') toast(data.event.text);
+      } else if (data.kind === 'latency') {
+        renderLatency(data.latency);
+      }
+    };
+  }
+
+  $('arm').addEventListener('click', () => sendCommand('ARM'));
+  $('disarm').addEventListener('click', () => sendCommand('DISARM'));
+
+  renderState();
+  connect();
+</script>
+</body>
+</html>
