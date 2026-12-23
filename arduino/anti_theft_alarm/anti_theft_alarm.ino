@@ -40,8 +40,9 @@ char keys[KP_ROWS][KP_COLS] = {
   {'7', '8', '9'},
   {'*', '0', '#'}
 };
-byte rowPins[KP_ROWS] = {7, 8, 11, 12};
-byte colPins[KP_COLS] = {A1, A2, A3};
+// Keypad connector is plugged in reversed: R1→A3, R2→A2, R3→A1, R4→D12, C1→D11, C2→D8, C3→D7
+byte rowPins[KP_ROWS] = {A3, A2, A1, 12};
+byte colPins[KP_COLS] = {11, 8, 7};
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, KP_ROWS, KP_COLS);
 
 // ============================================================================

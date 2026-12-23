@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco de pruebas</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f7,#0d1416);--card:light-dark(#ffffff,#162024);--ink:light-dark(#14161a,#e6ecee);
+--mute:light-dark(#5b6168,#9aa7ab);--rule:light-dark(#dfe3e6,#26343a);--teal:light-dark(#0b6f78,#4fb3ba);
+--ok:light-dark(#15803d,#4ade80);--bad:light-dark(#dc2626,#f87171);--warn:light-dark(#b45309,#fbbf24)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--teal);color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:22px}
+#conn{font-weight:700;padding:4px 12px;border-radius:999px;background:rgba(0,0,0,.25)}
+#conn.on::before{content:"● ";color:#86efac} #conn.off::before{content:"● ";color:#fca5a5}
+main{max-width:1240px;margin:0 auto;padding:18px 16px 40px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+section{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:16px 18px}
+h2{margin:0 0 12px;font-size:15px;color:var(--mute);font-weight:600}
+.big{font-size:30px;font-weight:800;line-height:1.1}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--rule)}
+.row:first-of-type{border-top:0}
+.k{font-weight:600}
+.v{font-variant-numeric:tabular-nums;font-weight:700}
+.sub{color:var(--mute);font-size:14px}
+.ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .mute{color:var(--mute)}
+.flash{animation:fl .8s}
+@keyframes fl{0%{background:var(--bad);color:#fff}100%{background:transparent}}
+canvas{width:100%;height:120px;display:block;margin-top:8px;border-radius:8px;background:var(--bg)}
+.meter{height:12px;background:var(--bg);border-radius:6px;overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--teal);width:0}
+.keys{display:grid;grid-template-columns:repeat(3,64px);gap:10px}
+.keys div{height:56px;border-radius:10px;display:grid;place-items:center;font-size:22px;font-weight:800;border:2px solid var(--rule);color:var(--mute);transition:background .15s}
+.keys div.seen{border-color:var(--ok);color:var(--ok)}
+.keys div.hit{background:var(--ok);color:#fff}
+.typed{font:700 18px ui-monospace,monospace;margin-top:12px;min-height:1.5em;overflow-wrap:anywhere}
+button{font:600 15px system-ui,sans-serif;min-height:44px;padding:8px 14px;border-radius:9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button.on{outline:3px solid var(--teal)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.sw{width:22px;height:22px;border-radius:50%;display:inline-block;vertical-align:-5px;margin-inline-end:6px;border:1px solid var(--rule)}
+ul{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto}
+li{padding:6px 0;border-top:1px solid var(--rule);font-size:14px;display:grid;grid-template-columns:72px 1fr;gap:8px}
+li:first-child{border-top:0}
+li time{color:var(--mute);font-variant-numeric:tabular-nums}
+code{font-size:13px;overflow-wrap:anywhere}
+.wide{grid-column:1/-1}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}.keys div{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Banco de pruebas · alarma antirrobo</h1>
+  <span id="conn" class="off">Conectando…</span>
+</header>
+<main>
+  <section>
+    <h2>Mini reed (D2)</h2>
+    <div class="big" id="reed">—</div>
+    <div class="sub">Debería cambiar entre 0 y 1 al acercar y alejar el imán.</div>
+    <div class="row"><span class="k">Cambios detectados</span><span class="v" id="reedChanges">0</span></div>
+  </section>
+
+  <section id="shockCard">
+    <h2>Shock (D3)</h2>
+    <div class="big" id="shock">Quieto</div>
+    <div class="sub">Se pone en rojo cuando detecta un golpe.</div>
+    <div class="row"><span class="k">Pulsos totales</span><span class="v" id="shockTotal">0</span></div>
+  </section>
+
+  <section>
+    <h2>Láser + fotorresistencia (A0)</h2>
+    <div class="big" id="beam">Sin calibrar</div>
+    <div class="sub" id="beamHint">Con el láser apuntando, tocá <b>Calibrar</b>.</div>
+    <div class="row"><span class="k">Lectura</span><span class="v" id="ldr">—</span></div>
+    <div class="meter"><i id="ldrBar"></i></div>
+    <canvas id="chart" aria-label="Lecturas de la fotorresistencia de los últimos 30 segundos"></canvas>
+    <div class="row"><span class="k">Cortes del haz</span><span class="v" id="breaks">0</span></div>
+    <div class="row"><span class="k">Mín / máx</span><span class="v" id="minmax">—</span></div>
+  </section>
+
+  <section>
+    <h2>Teclado</h2>
+    <div class="keys" id="keys"></div>
+    <div class="typed" id="typed"></div>
+    <div class="sub">Se pone verde cada tecla que ya funcionó.</div>
+  </section>
+
+  <section>
+    <h2>Control IR (D4)</h2>
+    <ul id="ir"><li><span></span><span class="mute">Presioná un botón apuntando al receptor.</span></li></ul>
+  </section>
+
+  <section>
+    <h2>Salidas</h2>
+    <div class="row"><span class="k">LED RGB</span><span class="v" id="led">apagado</span></div>
+    <div class="btns">
+      <button data-do="red"><span class="sw" style="background:#dc2626"></span>Rojo</button>
+      <button data-do="green"><span class="sw" style="background:#16a34a"></span>Verde</button>
+      <button data-do="blue"><span class="sw" style="background:#2563eb"></span>Azul</button>
+      <button data-do="off">Apagar</button>
+    </div>
+    <div class="row"><span class="k">Buzzer</span><span class="v" id="buzzer">apagado</span></div>
+    <div class="btns">
+      <button data-do="beep">Beep</button>
+      <button data-do="buzzer_on">Prender</button>
+      <button data-do="buzzer_off">Apagar</button>
+    </div>
+    <div class="row"><span class="k">Láser</span><span class="v" id="laser">apagado</span></div>
+    <div class="btns">
+      <button data-do="laser_on">Prender</button>
+      <button data-do="laser_off">Apagar</button>
+      <button data-do="calibrate">Calibrar</button>
+    </div>
+    <div class="row"><span class="k">Contadores</span><span></span></div>
+    <div class="btns"><button data-do="clear">Limpiar todo</button></div>
+  </section>
+
+  <section class="wide">
+    <h2>Eventos</h2>
+    <ul id="log"></ul>
+  </section>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const KEYS = ['1','2','3','4','5','6','7','8','9','*','0','#'];
+  $('keys').innerHTML = KEYS.map(k => '<div data-k="' + k + '">' + k + '</div>').join('');
+  const LED = {red: 'rojo', green: 'verde', blue: 'azul', off: 'apagado'};
+  let s = null, lastShock = 0, lastKeyTime = 0;
+
+  const fmt = t => new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  function setText(id, text, cls) {
+    const el = $(id);
+    el.textContent = text;
+    if (cls !== undefined) el.className = el.className.replace(/\b(ok|bad|warn|mute)\b/g, '').trim() + ' ' + cls;
+  }
+  function list(el, items, empty) {
+    el.replaceChildren();
+    if (!items.length && empty) { const li = document.createElement('li'); li.innerHTML = '<span></span><span class="mute"></span>'; li.lastChild.textContent = empty; el.append(li); }
+    for (const [t, text, isCode] of items) {
+      const li = document.createElement('li');
+      const tm = document.createElement('time'); tm.textContent = fmt(t);
+      const tx = document.createElement(isCode ? 'code' : 'span'); tx.textContent = text;
+      li.append(tm, tx); el.append(li);
+    }
+  }
+
+  function drawChart() {
+    const c = $('chart'), w = c.clientWidth, h = c.clientHeight;
+    if (!w) return;
+    const dpr = devicePixelRatio || 1;
+    c.width = w * dpr; c.height = h * dpr;
+    const g = c.getContext('2d'); g.scale(dpr, dpr);
+    const css = getComputedStyle(document.body);
+    const hist = s ? s.ldr_history : [];
+    const y = v => h - 6 - (h - 12) * v / 1023;
+    if (s && s.threshold != null) {
+      g.strokeStyle = css.getPropertyValue('--warn'); g.setLineDash([5, 4]); g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, y(s.threshold)); g.lineTo(w, y(s.threshold)); g.stroke(); g.setLineDash([]);
+    }
+    if (hist.length < 2) return;
+    g.strokeStyle = css.getPropertyValue('--teal'); g.lineWidth = 2; g.beginPath();
+    hist.forEach((v, i) => { const x = w * i / 299 + (w * (300 - hist.length) / 299); i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+    g.stroke();
+  }
+  new ResizeObserver(drawChart).observe($('chart'));
+
+  function render() {
+    $('conn').textContent = s.connected ? 'Arduino conectado' : 'Arduino desconectado';
+    $('conn').className = s.connected ? 'on' : 'off';
+
+    setText('reed', s.reed == null ? '—' : 'D2 = ' + s.reed + (s.reed ? ' (HIGH)' : ' (LOW)'));
+    setText('reedChanges', s.reed_changes);
+
+    const hit = s.now - s.shock_last < 1;
+    setText('shock', hit ? '¡Golpe!' : 'Quieto', hit ? 'bad' : 'ok');
+    if (s.shock_last && s.shock_last !== lastShock) { lastShock = s.shock_last; const c = $('shockCard'); c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); }
+    setText('shockTotal', s.shock_total);
+
+    if (s.threshold == null) { setText('beam', 'Sin calibrar', 'warn'); $('beamHint').innerHTML = 'Con el láser apuntando, tocá <b>Calibrar</b>.'; }
+    else if (!s.laser) { setText('beam', 'Láser apagado', 'mute'); $('beamHint').textContent = 'Prendé el láser para vigilar el haz.'; }
+    else if (s.beam_blocked) { setText('beam', 'Haz CORTADO', 'bad'); $('beamHint').textContent = 'Umbral ' + s.threshold + ' (la lectura ' + (s.beam_high ? 'sube' : 'baja') + ' con luz).'; }
+    else { setText('beam', 'Haz OK', 'ok'); $('beamHint').textContent = 'Umbral ' + s.threshold + ' (la lectura ' + (s.beam_high ? 'sube' : 'baja') + ' con luz).'; }
+    setText('ldr', s.ldr == null ? '—' : s.ldr);
+    $('ldrBar').style.width = (100 * (s.ldr || 0) / 1023) + '%';
+    setText('breaks', s.beam_breaks);
+    setText('minmax', s.ldr_min == null ? '—' : s.ldr_min + ' / ' + s.ldr_max);
+    drawChart();
+
+    for (const d of $('keys').children) {
+      d.classList.toggle('seen', s.keys_seen.includes(d.dataset.k));
+      d.classList.toggle('hit', d.dataset.k === s.last_key && s.now - s.last_key_time < 0.6);
+    }
+    setText('typed', s.keys_typed || ' ');
+
+    list($('ir'), s.ir.map(i => [i.t, i.code, true]), 'Presioná un botón apuntando al receptor.');
+    list($('log'), s.log.map(e => [e.t, e.text]), 'Sin eventos todavía.');
+
+    setText('led', LED[s.led] || s.led);
+    setText('buzzer', s.buzzer ? 'sonando' : 'apagado', s.buzzer ? 'warn' : 'mute');
+    setText('laser', s.laser ? 'prendido' : 'apagado', s.laser ? 'bad' : 'mute');
+  }
+
+  function connect() {
+    const es = new EventSource('/events');
+    es.onmessage = e => { s = JSON.parse(e.data); render(); };
+    es.onerror = () => { $('conn').textContent = 'Sin conexión con el programa'; $('conn').className = 'off'; };
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button[data-do]');
+    if (b) fetch('/cmd?do=' + b.dataset.do, {method: 'POST'});
+  });
+  // Keep the "hit" key highlight and shock flash timing fresh between updates
+  setInterval(() => { if (s) { s.now += 0.2; render(); } }, 200);
+  connect();
+}
+</script>
+</body>
+</html>

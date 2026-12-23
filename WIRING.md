@@ -38,7 +38,7 @@ This guide lists every physical connection in the project: sensors → Arduino U
 | D2 | Mini reed switch (S) | Input | Interrupt-capable pin |
 | D3 | Shock sensor (S) | Input | Interrupt-capable pin; the shock pulses are very short |
 | D4 | IR receiver (S) | Input | |
-| D5 | Active buzzer (S) | Output | |
+| D5 | Active buzzer (+) | Output | |
 | D6 | RGB LED – Blue | Output (PWM) | Through a 220 Ω resistor |
 | D7 | Keypad Row 1 | Input/Output | |
 | D8 | Keypad Row 2 | Input/Output | |
@@ -106,7 +106,7 @@ row N+2   ●─┼───●     ·     –        ·     ·
 | 3–5 | Mini reed switch | Remote (under the base) | 3: S · 4: middle · 5: – | E3 → **D2** · A4 → + · A5 → – |
 | 8–10 | Shock sensor | Remote (on the base) | 8: S · 9: middle · 10: – | E8 → **D3** · A9 → + · A10 → – |
 | 13–15 | IR receiver | Directly on the board | 13: S · 14: middle · 15: – | E13 → **D4** · A14 → + · A15 → – |
-| 18–20 | Active buzzer | Directly on the board | 18: S · 19: middle · 20: – | E18 → **D5** · A19 → + · A20 → – |
+| 18–20 | Active buzzer (HW-512) | Directly on the board | 18: + · 19: middle (NC) · 20: – | E18 → **D5** · A20 → – (row 19 **not connected**) |
 | 23–26 | RGB LED | Directly on the board | 23: R · 24: G · 25: B · 26: – | See below |
 | 29–31 | Laser emitter | Remote (one side of the area) | 29: S · 30: middle (NC) · 31: – | E29 → **D13** · A31 → – (row 30 not connected) |
 | 34–36 | Photoresistor | Remote (other side, facing the laser) | 34: S · 35: middle · 36: – | E34 → **A0** · A35 → + · A36 → – |
@@ -196,9 +196,11 @@ The receiver must face the area where the remote will be used. Read the code of 
 
 | Module pin | Connect to |
 |---|---|
-| S | D5 |
-| middle (if present) | 5V rail |
+| + | D5 (this is the signal pin) |
+| middle | **Not connected** |
 | - | GND rail |
+
+> ⚠️ **Do not connect the middle pin to 5V.** On many HW-512 boards the middle pin is tied to `+`, so feeding it 5V makes the buzzer sound all the time, regardless of what the Arduino does.
 
 **How to tell the active buzzer apart:** connect it straight to 5V and GND. If it beeps on its own, it is the active one. Usually it also has a sticker on top or a sealed back.
 
@@ -230,6 +232,8 @@ The keypad has 7 wires: 4 rows and 3 columns.
 > ⚠️ **Check the pin order of your keypad before wiring.** The order above (rows first, then columns) is the most common one, but some keypads use a different order. To check it, set a multimeter to continuity mode, hold down a key (for example `5`), and find the two pins that beep. Those are that key's row and column. Repeat with a few keys until all 7 pins are identified.
 
 No resistors are needed. The Keypad library turns on the internal pull-ups.
+
+> **Our build: the keypad connector is plugged in reversed.** On the team's breadboard the 7 wires ended up in the opposite order: R1→A3, R2→A2, R3→A1, R4→D12, C1→D11, C2→D8, C3→D7 (symptom: pressing 1 read as 9, and `* 0 #` did nothing). Instead of rewiring, every sketch maps the pins in code: `rowPins = {A3, A2, A1, 12}` and `colPins = {11, 8, 7}`. **If you ever flip the connector to match the table above, change those two lines back to `{7, 8, 11, 12}` and `{A1, A2, A3}` in all sketches.**
 
 ---
 
