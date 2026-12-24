@@ -1,0 +1,14 @@
+# Stands in for the Arduino until the real board is plugged in.
+# Send it events with: echo reed > ~/alarm/simulator.in
+[Unit]
+Description=Arduino simulator for the anti-theft alarm
+Before=nodered.service
+
+[Service]
+User=__USER__
+ExecStartPre=/bin/sh -c 'test -p __ALARM_DIR__/simulator.in || mkfifo -m 600 __ALARM_DIR__/simulator.in'
+ExecStart=/bin/sh -c 'exec python3 -u __ALARM_DIR__/tools/arduino_simulator.py 0<>__ALARM_DIR__/simulator.in'
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+{
+  "name": "Anti-theft alarm",
+  "short_name": "Alarm",
+  "start_url": "/alarm",
+  "scope": "/alarm",
+  "display": "standalone",
+  "background_color": "#48525f",
+  "theme_color": "#48525f",
+  "icons": [
+    { "src": "/alarm/assets/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/alarm/assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

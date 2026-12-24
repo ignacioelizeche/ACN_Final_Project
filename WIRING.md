@@ -217,6 +217,8 @@ Put the resistor between the Arduino pin and the module pin. If the colors behav
 
 The keypad has 7 wires: 4 rows and 3 columns.
 
+**As built:** the connector is plugged in the other way round, so row 1 is on A3, row 2 on A2, row 3 on A1, row 4 on D12, and columns 1–3 are on D11, D8 and D7. The sketch uses this order. If you turn the connector to match the table below, change `rowPins` and `colPins` to `{7, 8, 11, 12}` and `{A1, A2, A3}`.
+
 | Keypad pin | Function | Connect to |
 |---|---|---|
 | 1 | Row 1 (`1 2 3`) | D7 |

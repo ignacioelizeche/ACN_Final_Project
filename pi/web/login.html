@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1230">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Alarm">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sign in to the anti-theft alarm</title>
+<link rel="manifest" href="/alarm/assets/manifest.webmanifest">
+<link rel="icon" href="/alarm/assets/icon-180.png">
+<link rel="apple-touch-icon" href="/alarm/assets/icon-180.png">
+<link rel="stylesheet" href="/alarm/assets/dashboard.css">
+</head>
+<body class="login" data-state="UNKNOWN">
+<main>
+  <form id="form">
+    <h1>Anti-theft alarm</h1>
+    <input class="hidden" type="text" name="username" value="alarm" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required maxlength="256" aria-describedby="error">
+    <p id="error" role="alert"></p>
+    <button id="submit" type="submit">Sign in</button>
+  </form>
+</main>
+<script src="/alarm/assets/login.js"></script>
+</body>
+</html>
