@@ -219,7 +219,7 @@ Put the resistor between the Arduino pin and the module pin. If the colors behav
 
 The keypad has 7 wires: 4 rows and 3 columns.
 
-**As built:** the connector is plugged in the other way round, so row 1 is on A3, row 2 on A2, row 3 on A1, row 4 on D12, and columns 1–3 are on D11, D8 and D7. The sketch uses this order. If you turn the connector to match the table below, change `rowPins` and `colPins` to `{7, 8, 11, 12}` and `{A1, A2, A3}`.
+**As built:** the connector is plugged in the other way round, so row 1 is on A3, row 2 on A2, row 3 on A1, row 4 on D12, and columns 1–3 are on D11, D8 and D7. The sketch uses this order. If you turn the connector to match the table below, change `rowPins` and `colPins` to `{7, 8, 11, 12}` and `{A1, A2, A3}` (also in `hardware_test` and `bench_test`).
 
 | Keypad pin | Function | Connect to |
 |---|---|---|
@@ -234,8 +234,6 @@ The keypad has 7 wires: 4 rows and 3 columns.
 > ⚠️ **Check the pin order of your keypad before wiring.** The order above (rows first, then columns) is the most common one, but some keypads use a different order. To check it, set a multimeter to continuity mode, hold down a key (for example `5`), and find the two pins that beep. Those are that key's row and column. Repeat with a few keys until all 7 pins are identified.
 
 No resistors are needed. The Keypad library turns on the internal pull-ups.
-
-> **Our build: the keypad connector is plugged in reversed.** On the team's breadboard the 7 wires ended up in the opposite order: R1→A3, R2→A2, R3→A1, R4→D12, C1→D11, C2→D8, C3→D7 (symptom: pressing 1 read as 9, and `* 0 #` did nothing). Instead of rewiring, every sketch maps the pins in code: `rowPins = {A3, A2, A1, 12}` and `colPins = {11, 8, 7}`. **If you ever flip the connector to match the table above, change those two lines back to `{7, 8, 11, 12}` and `{A1, A2, A3}` in all sketches.**
 
 ---
 
