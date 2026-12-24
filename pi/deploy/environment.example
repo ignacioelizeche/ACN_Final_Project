@@ -1,0 +1,12 @@
+# Copied to ~/.node-red/environment (readable only by your user).
+# Never commit the real file: it holds the Telegram token.
+ALARM_DIR=/home/pi/alarm
+ALARM_ORIGINS=https://group4.local
+ALARM_CREDENTIAL_SECRET=
+EVENT_LOG=/home/pi/alarm/events.log
+LATENCY_LOG=/home/pi/alarm/latency.csv
+DASHBOARD_FILE=/home/pi/alarm/web/dashboard.html
+SERIAL_PORT=/dev/ttyACM0
+EXIT_DELAY_S=10
+TELEGRAM_TOKEN=
+TELEGRAM_CHAT_ID=

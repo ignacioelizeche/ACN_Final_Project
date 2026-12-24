@@ -1,0 +1,6 @@
+# Private files that belong only on the Pi
+environment
+password.hash
+events.log
+latency.csv
+arduino/previous-sketch-backup.hex

@@ -1,0 +1,23 @@
+# Tailscale ends HTTPS and passes requests to this port. Only the dashboard's
+# own paths go on to Node-RED: the editor and everything else answer 404.
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	bind 127.0.0.1
+	request_body {
+		max_size 10KB
+	}
+	@alarm path /alarm /alarm/login /alarm/logout /alarm/assets/* /api/state /api/cmd /ws/alarm
+	handle @alarm {
+		reverse_proxy 127.0.0.1:1880 {
+			# Set by Tailscale. Used to limit password guessing per device.
+			header_up X-Real-IP {http.request.header.X-Forwarded-For}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

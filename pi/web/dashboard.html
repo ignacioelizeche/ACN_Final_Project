@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b323c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Alarm">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Anti-theft alarm</title>
+<link rel="manifest" href="/alarm/assets/manifest.webmanifest">
+<link rel="icon" href="/alarm/assets/icon-180.png">
+<link rel="apple-touch-icon" href="/alarm/assets/icon-180.png">
+<link rel="stylesheet" href="/alarm/assets/dashboard.css">
+</head>
+<body data-state="UNKNOWN">
+<main>
+  <section class="room" aria-label="Alarm status">
+    <header>
+      <h1>Anti-theft alarm</h1>
+      <p id="conn" class="conn">Connecting</p>
+    </header>
+
+    <!-- The real setup: laser and photoresistor on either side, object on its
+         base, reed switch under the object, shock sensor on the base. The dots on
+         the keypad's display are the wrong PINs. -->
+    <svg id="scene" viewBox="0 -44 360 244" role="img" aria-label="Drawing of the protected object, its base and the laser beam">
+      <defs>
+        <linearGradient id="light" x1="0" y1="0" x2="0" y2="1"><stop class="light-top" offset="0"/><stop class="light-end" offset="1"/></linearGradient>
+        <linearGradient id="glaze" x1="0" y1="0" x2="1" y2="0"><stop class="glaze-lit" offset="0"/><stop class="glaze-mid" offset=".45"/><stop class="glaze-dim" offset="1"/></linearGradient>
+      </defs>
+      <path class="cone" d="M167-26h26L296 200H64z"/>
+      <path class="lamp" d="M176-44h8v8h7l4 12h-30l4-12h7z"/>
+      <g class="base">
+        <rect class="plinth" x="112" y="172" width="136" height="28" rx="2"/>
+        <rect class="reed" x="164" y="177" width="32" height="7" rx="3.5"/>
+        <circle class="shock" cx="226" cy="187" r="5.5"/>
+        <circle class="led-glow" cx="132" cy="187" r="11"/>
+        <circle class="led" cx="132" cy="187" r="4.5"/>
+        <path class="jolt" d="M100 176l-12-6M98 187H84M100 197l-12 5M260 176l12-6M262 187h14M260 197l12 5"/>
+      </g>
+      <path class="ghost" d="M168 48h24M171 48c0 18-3 22-13 34-13 16-15 38-2 58 7 11 10 18 9 28h30c-1-10 2-17 9-28 13-20 11-42-2-58-10-12-13-16-13-34"/>
+      <g class="object">
+        <path class="vase" d="M166 44h28a3 3 0 0 1 0 6h-2c0 18 4 23 13 34 13 16 15 37 2 57-7 11-10 18-9 28h-36c1-10-2-17-9-28-13-20-11-41 2-57 9-11 13-16 13-34h-2a3 3 0 0 1 0-6z"/>
+        <path class="band" d="M149.5 96h61M145.5 106h69M145 111h70M165 62q15 5 30 0"/>
+      </g>
+      <g class="posts">
+        <path class="post" d="M36 200v-58M324 200v-58"/>
+        <rect class="module" x="20" y="126" width="36" height="17" rx="3"/>
+        <path class="module" d="M296 129h16v-3h28v17h-28v-3h-16z"/>
+      </g>
+      <g class="beam left"><path class="halo" d="M58 134.5H180"/><path class="core" d="M58 134.5H180"/></g>
+      <g class="beam right"><path class="halo" d="M180 134.5H294"/><path class="core" d="M180 134.5H294"/></g>
+      <g class="keypad">
+        <rect class="module" x="270" y="24" width="36" height="55" rx="4"/>
+        <rect class="display" x="275" y="29" width="26" height="11" rx="2"/>
+        <circle class="try" cx="281" cy="34.5" r="2.4"/><circle class="try" cx="288" cy="34.5" r="2.4"/><circle class="try" cx="295" cy="34.5" r="2.4"/>
+        <path class="keys" d="M276 44h6v5h-6zM285 44h6v5h-6zM294 44h6v5h-6zM276 52h6v5h-6zM285 52h6v5h-6zM294 52h6v5h-6zM276 60h6v5h-6zM285 60h6v5h-6zM294 60h6v5h-6zM276 68h6v5h-6zM285 68h6v5h-6zM294 68h6v5h-6z"/>
+      </g>
+    </svg>
+
+    <div class="reading">
+      <p id="state" class="state">Connecting</p>
+      <p id="detail" class="detail" aria-live="polite"></p>
+      <p id="count" class="detail" aria-hidden="true"></p>
+      <div id="locked" class="locked" hidden>
+        <p>The keypad and remote are locked. Only this page works.</p>
+        <button id="unlock" class="quiet" type="button">Unlock the keypad and remote</button>
+      </div>
+      <ul class="sensors" aria-label="Sensors">
+        <li id="layer-REED"><span>Object</span><b></b></li>
+        <li id="layer-SHOCK"><span>Base</span><b></b></li>
+        <li id="layer-LASER"><span>Laser</span><b></b></li>
+        <li id="layer-PIN"><span>Keypad</span><b></b></li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="sheet">
+    <div class="dock">
+      <button id="action" type="button" disabled>Arm</button>
+    </div>
+
+    <section>
+      <h2>Activity</h2>
+      <ol id="events" class="events"></ol>
+      <button id="more" class="quiet" type="button" hidden>Show all activity</button>
+    </section>
+
+    <section>
+      <h2>Telegram messages</h2>
+      <p id="telegram"></p>
+      <p id="latency" class="note" hidden></p>
+    </section>
+
+    <button id="logout" class="quiet" type="button">Sign out</button>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script src="/alarm/assets/dashboard.js"></script>
+</body>
+</html>

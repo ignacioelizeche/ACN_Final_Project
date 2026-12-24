@@ -24,7 +24,7 @@ EXIT_DELAY_S = 3  # Shorter than the real 10 s to make testing faster
 
 HELP = """Commands:
   pin        enter the correct PIN (arms or disarms, like PIN + #)
-  fail       enter a wrong PIN (3 in a row lock the keypad)
+  fail       enter a wrong PIN (3 in a row set off the alarm and lock the keypad and remote)
   reed       lift the object off its base
   shock      hit the base
   laser      cross the laser beam
@@ -37,6 +37,7 @@ HELP = """Commands:
 
 state = "DISARMED"
 failed = 0
+locked = False
 lock = threading.RLock()
 arm_timer = None
 master_fd = None
@@ -73,6 +74,14 @@ def start_arming(fail_alignment=False):
     arm_timer.start()
 
 
+def unlock():
+    global failed, locked
+    failed = 0
+    if locked:
+        locked = False
+        send("INFO:LOCKOUT_END")
+
+
 def disarm():
     global failed
     failed = 0
@@ -85,8 +94,13 @@ def handle_command(cmd):
     with lock:
         print(f"  ← Pi: {cmd}")
         if cmd == "CMD:ARM":
-            start_arming() if state == "DISARMED" else send(f"STATE:{state}")
+            if state == "DISARMED":
+                unlock()
+                start_arming()
+            else:
+                send(f"STATE:{state}")
         elif cmd == "CMD:DISARM":
+            unlock()
             disarm() if state != "DISARMED" else send(f"STATE:{state}")
         elif cmd == "CMD:STATUS":
             send(f"STATE:{state}")
@@ -119,9 +133,11 @@ def trigger(sensor):
 
 
 def handle_input(cmd):
-    global failed
+    global failed, locked
     with lock:
-        if cmd == "pin":
+        if locked and cmd in ("pin", "fail", "ir"):
+            print("  (ignored: locked until a command arrives from the dashboard)")
+        elif cmd == "pin":
             if state == "DISARMED":
                 start_arming()
             else:
@@ -129,8 +145,13 @@ def handle_input(cmd):
         elif cmd == "fail":
             failed += 1
             if failed >= 3:
+                locked = True
                 send("AUTH:LOCKOUT")
-                failed = 0
+                if state != "ALARM":
+                    if arm_timer:
+                        arm_timer.cancel()
+                    send("ALARM:PIN")
+                    set_state("ALARM")
             else:
                 send("AUTH:FAIL")
         elif cmd in ("reed", "shock", "laser"):
@@ -148,6 +169,7 @@ def handle_input(cmd):
             if arm_timer:
                 arm_timer.cancel()
             failed = 0
+            locked = False
             send("INFO:READY")
             set_state("DISARMED")
         elif cmd == "status":

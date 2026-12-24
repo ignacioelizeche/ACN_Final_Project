@@ -66,7 +66,7 @@ This project builds a networked anti-theft alarm that protects a valuable object
 4. When a sensor triggers, the Arduino activates the local alarm and sends the event to the Pi (for example `ALARM:REED`).
 5. The Pi records the event with a timestamp, updates the dashboard, and sends a Telegram alert that says which sensor was triggered.
 6. The alarm can be turned off in three ways: with the correct PIN, with the authorized IR code, or with the disarm button on the dashboard.
-7. After three wrong PIN attempts, the keypad locks for 30 seconds and the Pi sends an `AUTH:LOCKOUT` alert.
+7. After three wrong PIN attempts, the siren starts in any state, the keypad and the remote lock until someone uses the dashboard, and the Pi sends an `AUTH:LOCKOUT` alert.
 
 ## 8. Communication Protocol (Arduino ↔ Raspberry Pi)
 
@@ -75,11 +75,12 @@ Text messages over USB serial at 9600 baud:
 | Direction | Message | Meaning |
 |---|---|---|
 | Arduino → Pi | `STATE:DISARMED` / `STATE:ARMING` / `STATE:ARMED` / `STATE:ALARM` | Current state; sent on every change and in reply to `CMD:STATUS` |
-| Arduino → Pi | `ALARM:REED` / `ALARM:SHOCK` / `ALARM:LASER` | Intrusion detected and which sensor detected it (sent just before `STATE:ALARM`) |
+| Arduino → Pi | `ALARM:REED` / `ALARM:SHOCK` / `ALARM:LASER` / `ALARM:PIN` | Intrusion detected and which sensor detected it, or three wrong PINs (sent just before `STATE:ALARM`) |
 | Arduino → Pi | `AUTH:FAIL` / `AUTH:LOCKOUT` | Failed PIN attempt / keypad locked after the third failure |
 | Arduino → Pi | `ERR:NO_OBJECT` / `ERR:LASER_ALIGN` | Arming refused: the object is not on its base / the laser beam does not reach the sensor |
 | Arduino → Pi | `INFO:...` | Debug information (laser calibration values, IR codes); the Pi can ignore it |
 | Pi → Arduino | `CMD:ARM` / `CMD:DISARM` / `CMD:STATUS` | Remote command from the dashboard / request the current state |
+| Pi → Arduino | `CMD:KEYTEST` | Keypad wiring test: prints the pins that each key connects |
 
 ## 9. Network Layer (Raspberry Pi)
 
@@ -123,4 +124,3 @@ Text messages over USB serial at 9600 baud:
 
 - Use the MQTT protocol (Mosquitto broker) between the Pi and the dashboard.
 - Add the Pi Camera to take a photo when the alarm goes off and attach it to the alert.
-- Add a login to the web dashboard.

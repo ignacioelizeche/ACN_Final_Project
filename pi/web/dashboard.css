@@ -1,0 +1,211 @@
+/* The page is the room where the object stands. Disarmed: the lights are on.
+   Armed: they go off and only the laser glows. Alarm: the room turns red.
+   The LED on the base has the color of the real RGB LED. */
+@font-face { font-family: Barlow; font-weight: 500; src: url(/alarm/assets/barlow-500.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Barlow; font-weight: 600; src: url(/alarm/assets/barlow-600.woff2) format("woff2"); font-display: swap; }
+
+/* No contact: gray room, lamp off. */
+:root {
+  color-scheme: dark;
+  --ceiling: #2b323c; --wall: #505a67; --floor: #3d4652; --shelf: #69747f;
+  --ink: #fff; --soft: #ccd4dd; --line: #5f6a77;
+  --button: #fff; --button-ink: #2b323c;
+  --warn: #ffd08a; --bad: #ffc2c6;
+  --led: #a7b0ba; --light: 0; --beam: 0;
+  --plinth: #76818d; --part: #3d4652; --module: #828d99;
+  --glaze-lit: #93a09f; --glaze-mid: #7d8b8a; --glaze-dim: #5f6c6c; --band: #55615f;
+}
+[data-state="DISARMED"] {
+  color-scheme: light;
+  --ceiling: #17322a; --wall: #c3d8cd; --floor: #eef4f0; --shelf: #fff;
+  --ink: #14271f; --soft: #4a6056; --line: #cbd9d1;
+  --button: #0f6146; --button-ink: #fff;
+  --warn: #864900; --bad: #a81426;
+  --led: #12b76a; --light: .85;
+  --plinth: #fdfefd; --part: #a9bdb3; --module: #36564a;
+  --glaze-lit: #8fd0bd; --glaze-mid: #3f9c89; --glaze-dim: #1d6a5d; --band: #17584d;
+}
+[data-state="ARMING"] {
+  --ceiling: #16235a; --wall: #3a4f9f; --floor: #22327a; --shelf: #6478c8;
+  --soft: #c6d0f5; --line: #4358a8;
+  --button-ink: #16235a;
+  --led: #7da2ff; --light: .28; --beam: 1;
+  --plinth: #7f92da; --part: #33468f; --module: #a5b4ee;
+  --glaze-lit: #7fb9c9; --glaze-mid: #4385a1; --glaze-dim: #2a5583; --band: #234a74;
+}
+[data-state="ARMED"] {
+  --ceiling: #0a1230; --wall: #131f4a; --floor: #0d1638; --shelf: #2c3d7c;
+  --soft: #a9b7e4; --line: #26356d;
+  --button: #dfe6ff; --button-ink: #0a1230;
+  --led: #6f98ff; --beam: 1;
+  --plinth: #34468a; --part: #1b2960; --module: #4b5fa8;
+  --glaze-lit: #3f6d93; --glaze-mid: #2b4f7c; --glaze-dim: #1d3561; --band: #1a2f58;
+}
+[data-state="ALARM"] {
+  --ceiling: #6d0a18; --wall: #c11f33; --floor: #97101f; --shelf: #ee6171;
+  --soft: #ffd9dc; --line: #c04452;
+  --button-ink: #97101f;
+  --warn: #ffe0a6; --bad: #fff;
+  --led: #fff; --light: .3;
+  --plinth: #ffe3e5; --part: #d0485a; --module: #ffe3e5;
+  --glaze-lit: #fff; --glaze-mid: #ffdfe1; --glaze-dim: #f3a5ad; --band: #c11f33;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  min-height: 100dvh; background: var(--floor); color: var(--ink);
+  font: 1.0625rem/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  transition: background-color .7s, color .4s;
+}
+h1, h2, .state, button { font-family: Barlow, -apple-system, system-ui, sans-serif; }
+button { font-size: 1.25rem; font-weight: 600; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+/* ---- The room ---- */
+.room { --side: max(20px, env(safe-area-inset-right), env(safe-area-inset-left)); }
+.room header {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) var(--side) 12px;
+  background: var(--ceiling); color: #fff; transition: background-color .7s;
+}
+h1 { font-size: 1.1875rem; font-weight: 500; }
+.conn { font-size: .9375rem; }
+.conn::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border: 2px solid #fff; border-radius: 50%; }
+.conn.live::before { background: #fff; }
+
+#scene {
+  display: block; width: 100%; height: min(70vw, 37vh); overflow: hidden;
+  background: var(--wall); border-bottom: 7px solid var(--shelf);
+  transition: background-color .7s, border-color .7s;
+}
+#scene * { transition: fill .7s, stroke .7s, opacity .7s, stop-color .7s; }
+.light-top { stop-color: #fffdf0; stop-opacity: .95; }
+.light-end { stop-color: #fffdf0; stop-opacity: .25; }
+.glaze-lit { stop-color: var(--glaze-lit); }
+.glaze-mid { stop-color: var(--glaze-mid); }
+.glaze-dim { stop-color: var(--glaze-dim); }
+.cone { fill: url(#light); opacity: var(--light); }
+.lamp { fill: var(--ceiling); }
+.plinth { fill: var(--plinth); }
+.reed, .shock { fill: var(--part); }
+.led { fill: var(--led); }
+.led-glow { fill: var(--led); opacity: .28; }
+.vase { fill: url(#glaze); }
+.band { fill: none; stroke: var(--band); stroke-width: 2.5; }
+.module { fill: var(--module); }
+.post { stroke: var(--module); stroke-width: 3; }
+.ghost { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 5; opacity: 0; }
+.jolt { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; opacity: 0; }
+.beam { opacity: var(--beam); }
+.beam path { fill: none; stroke: #ff3b4e; stroke-linecap: round; }
+.beam .halo { stroke-width: 11; stroke-linecap: butt; opacity: .28; }
+.beam .core { stroke: #ff8d97; stroke-width: 3; }
+[data-state="ARMING"] .beam { animation: blink 1s steps(2, jump-none) infinite; }
+@keyframes blink { from { opacity: 1; } to { opacity: .2; } }
+#scene .object { transition: transform .5s cubic-bezier(.2, .9, .3, 1.2); }
+[data-cause="REED"] .object { transform: translate(26px, -30px) rotate(9deg); transform-origin: 180px 170px; }
+[data-cause="REED"] .ghost { opacity: .9; }
+[data-cause="REED"] .reed, [data-cause="SHOCK"] .shock { fill: #6d0a18; }
+[data-cause="SHOCK"] .jolt { opacity: 1; }
+[data-cause="LASER"] .beam { opacity: 1; }
+[data-cause="LASER"] .beam path { stroke: #fff; }
+[data-cause="LASER"] .beam.right { opacity: .5; }
+[data-cause="LASER"] .beam.right .halo { opacity: 0; }
+[data-cause="LASER"] .beam.right .core { stroke-dasharray: 2 10; }
+
+/* Three wrong PINs: the keypad comes closer, counts them on its display and shakes its head. */
+.keypad { transform-origin: 288px 51px; }
+#scene .keypad { transition: transform .5s cubic-bezier(.2, .9, .3, 1.2); }
+.display, .keys { fill: var(--part); }
+.try { fill: var(--module); opacity: 0; }
+.keypad-locked .keypad { transform: scale(1.5); }
+.keypad-locked .display { fill: #6d0a18; }
+.keypad-locked .try { fill: #fff; opacity: 1; animation: try .01s backwards; }
+.keypad-locked .try:nth-of-type(1) { animation-delay: .3s; }
+.keypad-locked .try:nth-of-type(2) { animation-delay: .6s; }
+.keypad-locked .try:nth-of-type(3) { animation-delay: .9s; }
+.keypad-locked .keypad { animation: refuse .5s 1.05s 2; }
+@keyframes try { from { opacity: 0; } }
+@keyframes refuse {
+  0%, 100% { transform: scale(1.5); }
+  20%, 60% { transform: translateX(-7px) scale(1.5); }
+  40%, 80% { transform: translateX(7px) scale(1.5); }
+}
+
+.reading { padding: 20px var(--side) 0; }
+.state { font-size: clamp(3.25rem, 17vw, 5rem); font-weight: 600; line-height: .95; letter-spacing: -.015em; }
+.detail { font-size: 1.125rem; margin-top: 8px; min-height: 1.45em; }
+#count:empty { display: none; }
+#count { margin-top: 0; font-variant-numeric: tabular-nums; }
+
+.locked { margin-top: 12px; padding: 12px 0 4px; border-top: 3px solid var(--warn); }
+.locked p { padding-bottom: 8px; font-weight: 600; }
+
+.sensors { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; margin-top: 18px; border-top: 1px solid var(--line); }
+.sensors li { padding: 11px 0 0 clamp(6px, 2.6vw, 12px); border-left: 1px solid var(--line); }
+.sensors li:first-child { padding-left: 0; border-left: 0; }
+.sensors span { display: block; color: var(--soft); font-size: .9375rem; }
+.sensors b { font: 500 clamp(.9375rem, 4.5vw, 1.1875rem)/1.25 Barlow, -apple-system, sans-serif; }
+.sensors .tripped b { font-weight: 600; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+
+/* ---- Controls and history ---- */
+.sheet { padding: 34px max(20px, env(safe-area-inset-right)) calc(118px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+.sheet section { margin-bottom: 34px; }
+h2 { font-size: 1.375rem; font-weight: 600; margin-bottom: 8px; }
+.note { margin-top: 12px; color: var(--soft); font-size: .9375rem; }
+
+.dock {
+  position: fixed; inset: auto 0 0; z-index: 1;
+  padding: 12px max(20px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--floor); border-top: 1px solid var(--line); transition: background-color .7s;
+}
+#action, #submit { width: 100%; min-height: 60px; border: 0; border-radius: 12px; background: var(--button); color: var(--button-ink); }
+#action.confirm { background: #ffd08a; color: #2b1a00; }
+#action:disabled, #submit:disabled { background: var(--line); color: var(--soft); cursor: default; }
+#action:active:not(:disabled) { transform: scale(.985); }
+.quiet { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 1.0625rem; text-decoration: underline; text-underline-offset: 4px; }
+
+.events { list-style: none; padding: 0; }
+#telegram.problem { color: var(--bad); font-weight: 600; }
+
+.events li { display: grid; grid-template-columns: 6.6em 1fr; gap: 10px; align-items: baseline; padding: 7px 0; }
+.events .day { display: block; padding-top: 14px; color: var(--soft); font-size: .9375rem; }
+.events .day:first-child { padding-top: 0; }
+.events time { color: var(--soft); font-size: .9375rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.events .warning span { color: var(--warn); font-weight: 600; }
+.events .alarm span { color: var(--bad); font-weight: 700; }
+
+#toast {
+  position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 2; transform: translate(-50%, 8px);
+  width: max-content; max-width: calc(100% - 40px); padding: 11px 18px; border-radius: 10px;
+  background: var(--ink); color: var(--floor); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---- Sign in: the same room at night ---- */
+.login { --floor: #131f4a; --soft: #a9b7e4; --line: #26356d; --button: #dfe6ff; --button-ink: #0a1230; }
+.login main { min-height: 100dvh; display: grid; align-items: center; padding: 24px max(24px, env(safe-area-inset-left)); }
+.login form { width: 100%; max-width: 380px; margin: 0 auto 12vh; }
+.login h1 { font-size: 2.75rem; font-weight: 600; line-height: 1; padding-bottom: 22px; margin-bottom: 26px; position: relative; }
+.login h1::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; border-radius: 2px; background: #ff8d97; box-shadow: 0 0 10px 3px rgb(255 59 78 / .55); }
+.login label { display: block; margin-bottom: 7px; }
+.login input { width: 100%; height: 54px; padding: 0 15px; border: 0; border-radius: 12px; background: #fff; color: #14202c; font-size: 1.125rem; }
+.login .hidden { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+.login #error { min-height: 1.45em; margin: 9px 0; font-weight: 600; }
+
+/* ---- Laptop and landscape ---- */
+@media (min-width: 820px) {
+  body:not(.login) main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); }
+  .room { --side: 40px; position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  #scene { flex: 1; min-height: 0; height: auto; }
+  .reading { padding-bottom: 32px; }
+  .state { font-size: clamp(4rem, 8vw, 6.5rem); }
+  .sheet { padding: 40px 40px 48px; max-width: 620px; }
+  .dock { position: static; padding: 0 0 36px; border: 0; }
+  #toast { bottom: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, #scene * { animation: none !important; transition: none !important; }
+}

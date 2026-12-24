@@ -5,33 +5,7 @@
     "label": "Anti-Theft Alarm",
     "disabled": false,
     "info": "Anti-theft alarm: Arduino → Raspberry Pi → network.\n\nSet the values in this flow's **Environment Variables** (double-click the tab):\n\n- `TELEGRAM_TOKEN`: bot token from @BotFather\n- `TELEGRAM_CHAT_ID`: chat that receives the alerts\n- `EVENT_LOG`, `LATENCY_LOG`, `DASHBOARD_FILE`: absolute paths on the Pi\n\nDashboard: `http://<pi-ip>:1880/alarm`",
-    "env": [
-      {
-        "name": "TELEGRAM_TOKEN",
-        "value": "",
-        "type": "str"
-      },
-      {
-        "name": "TELEGRAM_CHAT_ID",
-        "value": "",
-        "type": "str"
-      },
-      {
-        "name": "EVENT_LOG",
-        "value": "/home/pi/alarm/events.log",
-        "type": "str"
-      },
-      {
-        "name": "LATENCY_LOG",
-        "value": "/home/pi/alarm/latency.csv",
-        "type": "str"
-      },
-      {
-        "name": "DASHBOARD_FILE",
-        "value": "/home/pi/alarm/dashboard.html",
-        "type": "str"
-      }
-    ]
+    "env": []
   },
   {
     "id": "c_pipeline",
@@ -62,7 +36,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Parse line",
-    "func": "// Splits a line like \"ALARM:REED\" into type and value, and timestamps it\n// the moment it reaches the Pi (used later for the alert delay).\nconst line = String(msg.payload).trim();\nif (!line) return null;\n\nconst idx = line.indexOf(':');\nmsg.event = {\n    time: Date.now(),\n    type: idx >= 0 ? line.slice(0, idx) : line,\n    value: idx >= 0 ? line.slice(idx + 1) : '',\n    raw: line\n};\nreturn msg;",
+    "func": "// Splits a line like \"ALARM:REED\" into type and value, and timestamps it\n// the moment it reaches the Pi (used later for the alert delay).\nconst line = String(msg.payload).trim();\nif (!line) return null;\n\nconst now = Date.now();\nconst idx = line.indexOf(':');\nmsg.event = {\n    time: now,\n    type: idx >= 0 ? line.slice(0, idx) : line,\n    value: idx >= 0 ? line.slice(idx + 1) : '',\n    raw: line\n};\n\n// Any line proves that the Arduino is alive (see \"Check the Arduino link\").\nconst wasLost = flow.get('link') === false;\nflow.set('lastSeen', now);\nflow.set('link', true);\nif (wasLost) {\n    return [[{ event: { time: now, type: 'LINK', value: 'RESTORED', raw: 'LINK:RESTORED' } }, msg]];\n}\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -82,7 +56,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Process event",
-    "func": "// Turns a protocol message into a logged event.\n// Outputs: 1) event log file  2) Telegram alert  3) dashboards  4) debug\nconst MAX_EVENTS = 100;\n\n// [level, human-readable text, send a phone alert?]\nconst EVENTS = {\n    'STATE:DISARMED':  ['info',    'System disarmed',                            false],\n    'STATE:ARMING':    ['info',    'Arming: exit delay started',                 false],\n    'STATE:ARMED':     ['info',    'System armed',                               false],\n    'STATE:ALARM':     ['alarm',   'Alarm active',                               false],\n    'ALARM:REED':      ['alarm',   'Object removed from its base',               true],\n    'ALARM:SHOCK':     ['alarm',   'Impact detected on the base',                true],\n    'ALARM:LASER':     ['alarm',   'Laser tripwire crossed',                     true],\n    'AUTH:FAIL':       ['warning', 'Wrong PIN entered on the keypad',            false],\n    'AUTH:LOCKOUT':    ['alarm',   'Keypad locked after 3 wrong PINs',           true],\n    'ERR:NO_OBJECT':   ['warning', 'Arming refused: object not on its base',     true],\n    'ERR:LASER_ALIGN': ['warning', 'Arming refused: laser beam not detected',    true],\n    'ERR:UNKNOWN_CMD': ['warning', 'Arduino received an unknown command',        false],\n    'INFO:READY':      ['warning', 'Arduino restarted (system is now disarmed)', true],\n    'INFO:LOCKOUT_END':['info',    'Keypad unlocked',                            false],\n    'REMOTE:ARM':      ['info',    'Arm requested from the dashboard',           false],\n    'REMOTE:DISARM':   ['info',    'Disarm requested from the dashboard',        false],\n};\n\nconst ev = msg.event;\nconst def = EVENTS[ev.type + ':' + ev.value];\nif (!def) {\n    // Debug-only lines: laser calibration values, IR codes, noise at reset...\n    return [null, null, null, { payload: ev.raw }];\n}\nev.level = def[0];\nev.text = def[1];\n\nif (ev.type === 'STATE') {\n    flow.set('state', ev.value);\n}\n\nconst events = flow.get('events') || [];\nevents.unshift(ev);\nif (events.length > MAX_EVENTS) events.length = MAX_EVENTS;\nflow.set('events', events);\n\nconst logMsg = { payload: JSON.stringify(ev), filename: env.get('EVENT_LOG') };\nconst alertMsg = def[2] ? { event: ev } : null;\nconst wsMsg = { payload: JSON.stringify({ kind: 'event', event: ev, state: flow.get('state') || 'UNKNOWN' }) };\n\nnode.status({ fill: ev.level === 'alarm' ? 'red' : 'green', shape: 'dot', text: flow.get('state') || 'UNKNOWN' });\nreturn [logMsg, alertMsg, wsMsg, null];",
+    "func": "// Turns a protocol message into a logged event.\n// Outputs: 1) event log file  2) Telegram  3) dashboards  4) debug\nconst MAX_EVENTS = 100;\n\n// [level, human-readable text, send a phone alert?]\nconst EVENTS = {\n    'STATE:DISARMED':  ['info',    'Disarmed',                                   true],\n    'STATE:ARMING':    ['info',    'Arming: exit delay started',                 false],\n    'STATE:ARMED':     ['info',    'Armed',                                      true],\n    'STATE:ALARM':     ['alarm',   'Alarm active',                               false],\n    'ALARM:REED':      ['alarm',   'Object removed from its base',               true],\n    'ALARM:SHOCK':     ['alarm',   'Impact detected on the base',                true],\n    'ALARM:LASER':     ['alarm',   'Laser tripwire crossed',                     true],\n    'ALARM:PIN':       ['alarm',   '3 wrong PINs on the keypad',                 false],  // AUTH:LOCKOUT, sent just before, already alerts\n    'AUTH:FAIL':       ['warning', 'Wrong PIN entered on the keypad',            false],\n    'AUTH:LOCKOUT':    ['alarm',   '3 wrong PINs: siren on, keypad and remote locked. Use the dashboard', true],\n    'ERR:NO_OBJECT':   ['warning', 'Arming refused: object not on its base',     true],\n    'ERR:LASER_ALIGN': ['warning', 'Arming refused: laser beam not detected',    true],\n    'ERR:UNKNOWN_CMD': ['warning', 'Arduino received an unknown command',        false],\n    'INFO:READY':      ['warning', 'Arduino restarted (system is now disarmed)', true],\n    'INFO:LOCKOUT_END':['info',    'Keypad and remote unlocked',                 false],\n    'LINK:LOST':       ['alarm',   'Arduino stopped answering: alarm offline',   true],\n    'LINK:RESTORED':   ['info',    'Arduino connected again',                    false],\n    'REMOTE:ARM':      ['info',    'Arm requested from the dashboard',           false],\n    'REMOTE:DISARM':   ['info',    'Disarm requested from the dashboard',        false],\n};\n\nconst ev = msg.event;\nlet def = EVENTS[ev.type + ':' + ev.value];\n// Useful while testing: \"INFO:IR address=0x0 command=0x45\" and \"INFO:LASER ambient=700 beam=200\"\nconst reading = ev.raw.match(/^INFO:(IR|LASER|KEY) (.+)$/);\nif (reading) def = ['info', { IR: 'Remote button: ', LASER: 'Laser check: ', KEY: 'Keypad test: ' }[reading[1]] + reading[2].replace(/=/g, ' '), false];\nif (!def) {\n    // Debug-only lines: laser calibration values, IR codes, noise at reset...\n    return [null, null, null, { payload: ev.raw }];\n}\nev.level = def[0];\nif (ev.raw === 'AUTH:LOCKOUT') flow.set('locked', true);\nif (ev.raw === 'INFO:LOCKOUT_END' || ev.raw === 'INFO:READY') flow.set('locked', false);\nev.text = def[1];\n\nif (ev.type === 'STATE') {\n    // The Pi asks for the state every 15 s. Only real changes are logged.\n    const before = flow.get('state');\n    if (before === ev.value) return null;\n    flow.set('state', ev.value);\n    flow.set('stateSince', ev.time);\n} else if (ev.type === 'LINK' && ev.value === 'LOST') {\n    flow.set('state', 'UNKNOWN');\n    flow.set('stateSince', ev.time);\n}\n\nlet notify = def[2];\nif (ev.type === 'STATE' && notify) {\n    // Say where the change came from: the dashboard, or the keypad and IR remote.\n    const remote = flow.get('remote') || {};\n    const wanted = ev.value === 'ARMED' ? 'ARM' : 'DISARM';\n    const window = ev.value === 'ARMED' ? (Number(env.get('EXIT_DELAY_S')) || 10) * 1000 + 5000 : 3000;\n    const fromDashboard = remote.command === wanted && ev.time - remote.time < window;\n\n    // No message when the state is only being learned again (Pi or Arduino\n    // restart, cable back) or when a warning already said the same.\n    const known = flow.get('knownState');\n    const explained = ev.value === 'DISARMED' && ev.time - (flow.get('warnedAt') || 0) < 3000;\n    notify = !!known && known !== ev.value && !explained;\n    if (notify) {\n        if (ev.value === 'DISARMED' && known === 'ALARM') ev.text = 'Alarm stopped and disarmed';\n        ev.text += fromDashboard ? ' from the dashboard' : ' at the device';\n    }\n}\nif (ev.type === 'STATE') flow.set('knownState', ev.value);\nif (ev.type === 'REMOTE') flow.set('remote', { command: ev.value, time: ev.time });\nif (ev.raw === 'INFO:READY' || ev.raw === 'ERR:LASER_ALIGN') flow.set('warnedAt', ev.time);\n\nconst events = flow.get('events') || [];\nevents.unshift(ev);\nif (events.length > MAX_EVENTS) events.length = MAX_EVENTS;\nflow.set('events', events);\n\nconst logMsg = { payload: JSON.stringify(ev), filename: env.get('EVENT_LOG') };\nconst alertMsg = notify ? { event: ev } : null;\nconst wsMsg = { payload: JSON.stringify({\n    kind: 'event',\n    event: ev,\n    state: flow.get('state') || 'UNKNOWN',\n    stateSince: flow.get('stateSince') || 0,\n    link: flow.get('link') ?? null,\n    locked: !!flow.get('locked'),\n    now: Date.now()\n}) };\n\nnode.status({ fill: ev.level === 'alarm' ? 'red' : 'green', shape: 'dot', text: flow.get('state') || 'UNKNOWN' });\nreturn [logMsg, alertMsg, wsMsg, null];",
     "outputs": 4,
     "timeout": 0,
     "noerr": 0,
@@ -128,7 +102,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Build Telegram alert",
-    "func": "// Builds the HTTPS request to the Telegram Bot API.\nconst token = env.get('TELEGRAM_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    node.warn('Telegram is not configured: set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID in the flow properties');\n    return null;\n}\n\nconst ev = msg.event;\nconst icon = ev.level === 'alarm' ? '🚨' : '⚠️';\nmsg.url = 'https://api.telegram.org/bot' + token + '/sendMessage';\nmsg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    chat_id: chatId,\n    text: icon + ' ' + ev.text + '\\n' + new Date(ev.time).toLocaleString()\n};\nreturn msg;",
+    "func": "// Builds the HTTPS request to the Telegram Bot API.\nconst token = env.get('TELEGRAM_TOKEN');\nconst chatId = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chatId) {\n    node.warn('Telegram is not configured: set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID in ~/.node-red/environment');\n    return null;\n}\n\nconst ev = msg.event;\nconst icon = ev.level === 'alarm' ? '🚨' : ev.value === 'ARMED' ? '🔒' : ev.value === 'DISARMED' ? '🔓' : '⚠️';\nconst dashboard = String(env.get('ALARM_ORIGINS') || '').split(',')[0].trim();\nmsg.url = 'https://api.telegram.org/bot' + token + '/sendMessage';\nmsg.method = 'POST';\nmsg.requestTimeout = 10000;\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.payload = {\n    chat_id: chatId,\n    text: icon + ' ' + ev.text + '\\n' + new Date(ev.time).toLocaleString('en-GB')\n};\nif (dashboard.startsWith('https://')) {\n    msg.payload.reply_markup = { inline_keyboard: [[{ text: 'Open dashboard', url: dashboard + '/alarm' }]] };\n}\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -172,8 +146,8 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Measure alert delay",
-    "func": "// Measures the alert delay: from the moment the Pi received the event from\n// the Arduino until the Telegram API confirmed the message.\n// Outputs: 1) dashboards  2) latency CSV file\nconst ev = msg.event;\nconst delayMs = Date.now() - ev.time;\n\nif (!(msg.statusCode === 200 && msg.payload && msg.payload.ok)) {\n    node.warn('Telegram alert failed: ' + JSON.stringify(msg.payload));\n    node.status({ fill: 'red', shape: 'ring', text: 'alert failed' });\n    return null;\n}\n\nconst s = flow.get('latency') || { count: 0, sumMs: 0, minMs: null, maxMs: null, lastMs: null, avgMs: null };\ns.count += 1;\ns.sumMs += delayMs;\ns.lastMs = delayMs;\ns.minMs = s.minMs === null ? delayMs : Math.min(s.minMs, delayMs);\ns.maxMs = s.maxMs === null ? delayMs : Math.max(s.maxMs, delayMs);\ns.avgMs = Math.round(s.sumMs / s.count);\nflow.set('latency', s);\n\nnode.status({ fill: 'green', shape: 'dot', text: 'last ' + delayMs + ' ms, avg ' + s.avgMs + ' ms' });\nreturn [\n    { payload: JSON.stringify({ kind: 'latency', latency: s }) },\n    { payload: new Date(ev.time).toISOString() + ',' + ev.raw + ',' + delayMs, filename: env.get('LATENCY_LOG') }\n];",
-    "outputs": 2,
+    "func": "// Measures the alert delay: from the moment the Pi received the event from\n// the Arduino until the Telegram API confirmed the message.\n// Outputs: 1) dashboards  2) latency CSV file  3) retry\nconst ev = msg.event;\nconst delayMs = Date.now() - ev.time;\n\nif (!(msg.statusCode === 200 && msg.payload && msg.payload.ok)) {\n    // Retry after 2, 4 and 8 s: a short network cut must not lose an alarm.\n    const attempt = (msg.attempt || 0) + 1;\n    const reason = (msg.payload && msg.payload.description) || 'no answer from Telegram';\n    node.warn('Telegram alert failed (try ' + attempt + '): ' + reason);\n    node.status({ fill: 'red', shape: 'ring', text: 'alert failed' });\n    if (attempt <= 3) {\n        setTimeout(() => node.send([null, null, { event: ev, attempt }]), 1000 * 2 ** attempt);\n        return null;\n    }\n    flow.set('telegramFailed', true);\n    return [{ payload: JSON.stringify({ kind: 'telegram', telegram: 'failed' }) }, null, null];\n}\nflow.set('telegramFailed', false);\n\nconst s = flow.get('latency') || { count: 0, sumMs: 0, minMs: null, maxMs: null, lastMs: null, avgMs: null };\ns.count += 1;\ns.sumMs += delayMs;\ns.lastMs = delayMs;\ns.minMs = s.minMs === null ? delayMs : Math.min(s.minMs, delayMs);\ns.maxMs = s.maxMs === null ? delayMs : Math.max(s.maxMs, delayMs);\ns.avgMs = Math.round(s.sumMs / s.count);\nflow.set('latency', s);\n\nnode.status({ fill: 'green', shape: 'dot', text: 'last ' + delayMs + ' ms, avg ' + s.avgMs + ' ms' });\nreturn [\n    { payload: JSON.stringify({ kind: 'latency', latency: s, telegram: 'ok' }) },\n    { payload: new Date(ev.time).toISOString() + ',' + ev.raw + ',' + delayMs, filename: env.get('LATENCY_LOG') }\n];",
+    "outputs": 3,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
@@ -187,6 +161,9 @@
       ],
       [
         "latency_file"
+      ],
+      [
+        "tg_build"
       ]
     ]
   },
@@ -355,7 +332,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "HTTP 500",
-    "func": "msg.statusCode = 500;\nmsg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\nmsg.payload = 'Dashboard file not found. Check DASHBOARD_FILE in the flow properties.';\nreturn msg;",
+    "func": "msg.statusCode = 500;\nmsg.headers = { 'Content-Type': 'text/plain; charset=utf-8' };\nmsg.payload = 'Dashboard file not found. Check DASHBOARD_FILE in ~/.node-red/environment.';\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -392,7 +369,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Current snapshot",
-    "func": "// Full snapshot for a dashboard that just opened or reconnected.\nmsg.payload = {\n    state: flow.get('state') || 'UNKNOWN',\n    events: flow.get('events') || [],\n    latency: flow.get('latency') || null\n};\nreturn msg;",
+    "func": "// Full snapshot for a dashboard that just opened or reconnected.\nmsg.payload = {\n    state: flow.get('state') || 'UNKNOWN',\n    stateSince: flow.get('stateSince') || 0,\n    link: flow.get('link') ?? null,\n    locked: !!flow.get('locked'),\n    now: Date.now(),\n    exitDelayS: Number(env.get('EXIT_DELAY_S')) || 10,\n    telegram: !(env.get('TELEGRAM_TOKEN') && env.get('TELEGRAM_CHAT_ID')) ? 'off'\n        : flow.get('telegramFailed') ? 'failed' : 'ok',\n    events: flow.get('events') || [],\n    latency: flow.get('latency') || null\n};\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -440,7 +417,7 @@
     "type": "function",
     "z": "alarm_tab",
     "name": "Validate command",
-    "func": "// Validates a dashboard command and forwards it to the Arduino.\n// Body: {\"command\": \"ARM\" | \"DISARM\" | \"STATUS\"}\n// Outputs: 1) serial to Arduino  2) HTTP response  3) event log\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst command = String(body.command || '').toUpperCase();\n\nif (!['ARM', 'DISARM', 'STATUS'].includes(command)) {\n    msg.statusCode = 400;\n    msg.payload = { ok: false, error: 'command must be ARM, DISARM or STATUS' };\n    return [null, msg, null];\n}\n\nconst serialMsg = { payload: 'CMD:' + command };\nconst eventMsg = command === 'STATUS' ? null : {\n    event: { time: Date.now(), type: 'REMOTE', value: command, raw: 'REMOTE:' + command }\n};\nmsg.payload = { ok: true, sent: serialMsg.payload };\nreturn [serialMsg, msg, eventMsg];",
+    "func": "// Validates a dashboard command and forwards it to the Arduino.\n// Body: {\"command\": \"ARM\" | \"DISARM\" | \"STATUS\"}\n// Outputs: 1) serial to Arduino  2) HTTP response  3) event log\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst command = String(body.command || '').toUpperCase();\n\nif (!['ARM', 'DISARM', 'STATUS'].includes(command)) {\n    msg.statusCode = 400;\n    msg.payload = { ok: false, error: 'command must be ARM, DISARM or STATUS' };\n    return [null, msg, null];\n}\n\nif (flow.get('link') !== true) {\n    msg.statusCode = 503;\n    msg.payload = { ok: false, error: 'The Arduino is not answering. Nothing was sent.' };\n    return [null, msg, null];\n}\n\nconst serialMsg = { payload: 'CMD:' + command };\nconst eventMsg = command === 'STATUS' ? null : {\n    event: { time: Date.now(), type: 'REMOTE', value: command, raw: 'REMOTE:' + command }\n};\nmsg.payload = { ok: true, sent: serialMsg.payload };\nreturn [serialMsg, msg, eventMsg];",
     "outputs": 3,
     "timeout": 0,
     "noerr": 0,
@@ -623,7 +600,7 @@
     "id": "serial_cfg",
     "type": "serial-port",
     "name": "Arduino UNO",
-    "serialport": "/dev/ttyACM0",
+    "serialport": "${SERIAL_PORT}",
     "serialbaud": "9600",
     "databits": "8",
     "parity": "none",
@@ -644,5 +621,155 @@
     "type": "websocket-listener",
     "path": "/ws/alarm",
     "wholemsg": "false"
+  },
+  {
+    "id": "c_link",
+    "type": "comment",
+    "z": "alarm_tab",
+    "name": "4 · Arduino link check",
+    "info": "",
+    "x": 140,
+    "y": 820,
+    "wires": []
+  },
+  {
+    "id": "inj_beat",
+    "type": "inject",
+    "z": "alarm_tab",
+    "name": "Every 15 s: ask state",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "15",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "CMD:STATUS",
+    "payloadType": "str",
+    "x": 170,
+    "y": 860,
+    "wires": [
+      [
+        "serial_out"
+      ]
+    ]
+  },
+  {
+    "id": "inj_watch",
+    "type": "inject",
+    "z": "alarm_tab",
+    "name": "Every 5 s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "str",
+    "x": 170,
+    "y": 900,
+    "wires": [
+      [
+        "link_watch"
+      ]
+    ]
+  },
+  {
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "z": "alarm_tab",
+    "type": "function",
+    "id": "link_watch",
+    "name": "Check the Arduino link",
+    "x": 410,
+    "y": 900,
+    "wires": [
+      [
+        "process"
+      ]
+    ],
+    "func": "// The Arduino answers CMD:STATUS every 15 s. After 40 s of silence (cable\n// unplugged, power lost) the alarm is reported as offline.\nconst LOST_AFTER_MS = 40000;\nconst now = Date.now();\nif (!flow.get('lastSeen')) flow.set('lastSeen', now);\nif (flow.get('link') === false || now - flow.get('lastSeen') < LOST_AFTER_MS) return null;\nflow.set('link', false);\nreturn { event: { time: now, type: 'LINK', value: 'LOST', raw: 'LINK:LOST' } };"
+  },
+  {
+    "id": "c_auth",
+    "type": "comment",
+    "z": "alarm_tab",
+    "name": "5 · Answered by security/alarm-auth.js (see settings.js)",
+    "info": "",
+    "x": 250,
+    "y": 960,
+    "wires": []
+  },
+  {
+    "id": "http_login",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/alarm/login",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 1000,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "http_login_post",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/alarm/login",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 1040,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "http_logout",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/alarm/logout",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 1080,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "http_assets",
+    "type": "http in",
+    "z": "alarm_tab",
+    "name": "",
+    "url": "/alarm/assets/:file",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 170,
+    "y": 1120,
+    "wires": [
+      []
+    ]
   }
 ]

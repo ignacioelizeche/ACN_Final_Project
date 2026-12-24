@@ -40,7 +40,8 @@ char keys[KP_ROWS][KP_COLS] = {
   {'7', '8', '9'},
   {'*', '0', '#'}
 };
-// Keypad connector is plugged in reversed: R1→A3, R2→A2, R3→A1, R4→D12, C1→D11, C2→D8, C3→D7
+// Our keypad's connector is plugged in the other way round (its wire 1 is on
+// A3, its wire 7 on D7). Measured with CMD:KEYTEST.
 byte rowPins[KP_ROWS] = {A3, A2, A1, 12};
 byte colPins[KP_COLS] = {11, 8, 7};
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, KP_ROWS, KP_COLS);
@@ -52,7 +53,6 @@ const char          PIN_CODE[]            = "1234";  // Change before the demo
 const uint8_t       MAX_PIN_LEN           = 8;
 const unsigned long PIN_INPUT_TIMEOUT_MS  = 10000;   // Clear half-typed PINs
 const uint8_t       MAX_FAILED_ATTEMPTS   = 3;
-const unsigned long LOCKOUT_MS            = 30000;
 const unsigned long EXIT_DELAY_MS         = 10000;
 
 // Level the reed switch outputs while the magnet IS present.
@@ -86,15 +86,23 @@ uint8_t       pinLen         = 0;
 unsigned long lastKeyAt      = 0;
 uint8_t       failedAttempts = 0;
 bool          lockedOut      = false;
-unsigned long lockoutStart   = 0;
+uint8_t       quietKeys      = 0;  // Keys that paused the siren in this attempt
 
 volatile bool shockDetected = false;
 
 int  laserThreshold = 0;
 bool beamIsHigh     = true;  // true if the reading goes UP when the beam hits
 
-unsigned long beepStart = 0;
-unsigned long beepLen   = 0;
+// Sound being played: beepCount beeps of beepOn ms with beepOff ms between them
+unsigned long beepStart  = 0;
+uint8_t       beepCount  = 0;
+unsigned int  beepOn     = 0;
+unsigned int  beepOff    = 0;
+unsigned long quietStart = 0;     // The siren pauses so the keypad can be heard
+unsigned int  quietLen   = 0;
+
+bool          keyTest      = false;  // See updateKeyTest()
+unsigned long keyTestStart = 0;
 
 char    serialBuf[32];
 uint8_t serialLen = 0;
@@ -150,9 +158,35 @@ void setState(State s) {
   reportState();
 }
 
-void beep(unsigned long ms) {
+// Plays beeps. During the siren it goes quiet just before and after them,
+// because the buzzer has a single tone and they would not be heard.
+void playBeeps(uint8_t count, unsigned int onMs, unsigned int offMs) {
   beepStart = millis();
-  beepLen   = ms;
+  beepCount = count;
+  beepOn    = onMs;
+  beepOff   = offMs;
+  if (state == ALARM) {
+    quietStart = beepStart;
+    quietLen   = 120 + count * (onMs + offMs) + 200;
+    beepStart += 120;
+  }
+}
+
+void beep(unsigned int ms) {
+  playBeeps(1, ms, 0);
+}
+
+bool beepIsOn(unsigned long now) {
+  long elapsed = (long)(now - beepStart);
+  if (beepCount == 0 || elapsed < 0) {
+    return false;
+  }
+  unsigned int period = beepOn + beepOff;
+  if ((unsigned long)elapsed >= (unsigned long)period * beepCount) {
+    beepCount = 0;
+    return false;
+  }
+  return elapsed % period < beepOn;
 }
 
 void setLed(bool r, bool g, bool b) {
@@ -209,9 +243,14 @@ void clearPin() {
   pinBuffer[0] = '\0';
 }
 
+// After too many wrong PINs, the keypad and the remote stay locked until a
+// command arrives from the dashboard.
 void clearLockout() {
   failedAttempts = 0;
-  lockedOut      = false;
+  if (lockedOut) {
+    lockedOut = false;
+    Serial.println(F("INFO:LOCKOUT_END"));
+  }
 }
 
 // ============================================================================
@@ -248,6 +287,8 @@ void finishArming() {
 }
 
 void triggerAlarm(const char *sensor) {
+  quietLen  = 0;
+  quietKeys = 0;
   digitalWrite(PIN_LASER, LOW);
   Serial.print(F("ALARM:"));
   Serial.println(sensor);
@@ -275,17 +316,21 @@ void checkSensors() {
 void submitPin() {
   bool correct = pinLen > 0 && strcmp(pinBuffer, PIN_CODE) == 0;
   clearPin();
+  quietKeys = 0;
 
   if (!correct) {
     failedAttempts++;
     if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-      lockedOut    = true;
-      lockoutStart = millis();
+      lockedOut = true;
       Serial.println(F("AUTH:LOCKOUT"));
+      if (state != ALARM) {
+        triggerAlarm("PIN");    // In any state, also while disarmed
+      }
+      playBeeps(2, 700, 200);   // Locked: two long beeps, then the siren
     } else {
       Serial.println(F("AUTH:FAIL"));
+      playBeeps(3, 120, 90);    // Wrong PIN: three quick beeps
     }
-    beep(600);
     return;
   }
 
@@ -302,8 +347,9 @@ void handleKeypad() {
   char key = keypad.getKey();
 
   if (!key) {
-    if (pinLen > 0 && millis() - lastKeyAt > PIN_INPUT_TIMEOUT_MS) {
+    if (millis() - lastKeyAt > PIN_INPUT_TIMEOUT_MS) {
       clearPin();
+      quietKeys = 0;
     }
     return;
   }
@@ -312,7 +358,11 @@ void handleKeypad() {
   }
 
   lastKeyAt = millis();
-  beep(40);
+  // Pressing keys without end must not keep the siren quiet.
+  if (state != ALARM || quietKeys <= MAX_PIN_LEN) {
+    quietKeys++;
+    beep(60);
+  }
 
   if (key == '*') {
     clearPin();
@@ -324,10 +374,60 @@ void handleKeypad() {
   }
 }
 
-void updateLockout() {
-  if (lockedOut && millis() - lockoutStart >= LOCKOUT_MS) {
-    clearLockout();
-    Serial.println(F("INFO:LOCKOUT_END"));
+// Wiring help. After CMD:KEYTEST, each key press prints the two Arduino pins
+// it connects, such as "INFO:KEY pins=12-A3", so a different wire order can be
+// copied into rowPins and colPins. Ends after 10 minutes or with any command.
+void printPin(uint8_t pin) {
+  if (pin >= A0) {
+    Serial.print('A');
+    Serial.print(pin - A0);
+  } else {
+    Serial.print(pin);
+  }
+}
+
+void updateKeyTest() {
+  static uint8_t       reported  = 0;
+  static uint8_t       candidate = 0;
+  static unsigned long since     = 0;
+
+  if (millis() - keyTestStart > 600000UL) {
+    keyTest = false;
+    return;
+  }
+
+  const uint8_t pins[7] = {7, 8, 11, 12, A1, A2, A3};
+  uint8_t found = 0;  // Pair as first * 8 + second + 1
+  for (uint8_t i = 0; i < 7 && !found; i++) {
+    for (uint8_t j = 0; j < 7; j++) {
+      pinMode(pins[j], INPUT_PULLUP);
+    }
+    pinMode(pins[i], OUTPUT);
+    digitalWrite(pins[i], LOW);
+    delayMicroseconds(20);
+    for (uint8_t j = i + 1; j < 7 && !found; j++) {
+      if (digitalRead(pins[j]) == LOW) {
+        found = i * 8 + j + 1;
+      }
+    }
+    pinMode(pins[i], INPUT_PULLUP);
+  }
+
+  if (found != candidate) {
+    candidate = found;
+    since     = millis();
+  }
+  if (candidate == reported || millis() - since < 40) {
+    return;
+  }
+  reported = candidate;
+  if (reported) {
+    beep(60);
+    Serial.print(F("INFO:KEY pins="));
+    printPin(pins[(reported - 1) / 8]);
+    Serial.print('-');
+    printPin(pins[(reported - 1) % 8]);
+    Serial.println();
   }
 }
 
@@ -347,8 +447,8 @@ void handleIR() {
 
     if (data.address == IR_DISARM_ADDRESS &&
         data.command == IR_DISARM_COMMAND &&
-        state != DISARMED) {
-      clearLockout();
+        state != DISARMED && !lockedOut) {
+      failedAttempts = 0;
       clearPin();
       beep(150);
       enterDisarmed();
@@ -359,12 +459,16 @@ void handleIR() {
 
 void processCommand(const char *cmd) {
   if (strcmp(cmd, "CMD:ARM") == 0) {
+    keyTest = false;
     if (state == DISARMED) {
+      clearLockout();
+      clearPin();
       startArming();
     } else {
       reportState();
     }
   } else if (strcmp(cmd, "CMD:DISARM") == 0) {
+    keyTest = false;
     clearLockout();
     clearPin();
     if (state != DISARMED) {
@@ -374,6 +478,10 @@ void processCommand(const char *cmd) {
     }
   } else if (strcmp(cmd, "CMD:STATUS") == 0) {
     reportState();
+  } else if (strcmp(cmd, "CMD:KEYTEST") == 0 && state == DISARMED) {
+    keyTest      = true;
+    keyTestStart = millis();
+    Serial.println(F("INFO:KEY test started"));
   } else {
     Serial.println(F("ERR:UNKNOWN_CMD"));
   }
@@ -416,9 +524,11 @@ void updateOutputs() {
   }
 
   // Buzzer
-  bool buzz = now - beepStart < beepLen;
+  bool buzz = beepIsOn(now);
   if (state == ALARM) {
-    buzz = (now / 300) % 2;                           // Pulsing siren
+    if (now - quietStart >= quietLen) {
+      buzz = (now / 300) % 2;                         // Pulsing siren
+    }
   } else if (state == ARMING) {
     buzz = buzz || (now - stateSince) % 1000 < 80;    // Slow beep each second
   }
@@ -452,9 +562,12 @@ void setup() {
 
 void loop() {
   handleSerial();
-  handleKeypad();
+  if (keyTest) {
+    updateKeyTest();
+  } else {
+    handleKeypad();
+  }
   handleIR();
-  updateLockout();
 
   if (state == ARMING && millis() - stateSince >= EXIT_DELAY_MS) {
     finishArming();
